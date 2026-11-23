@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/auth";
-import { hasGranteeRetentionColumn, prisma } from "@/lib/prisma";
-import { getRetentionExpiryDate } from "@/lib/grantee-retention";
+import { prisma } from "@/lib/prisma";
+import { formatTitleCaseName } from "@/lib/display-name";
 import { exportToExcel } from "@/lib/utils/export";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { logAuditEvent } from "@/lib/audit/logger";
@@ -13,12 +13,10 @@ const CSV_COLUMNS = [
   { header: "Email", key: "email" },
   { header: "Contact No", key: "contactNumber" },
   { header: "School", key: "school" },
+  { header: "Course", key: "course" },
   { header: "Year Level", key: "yearLevel" },
   { header: "Status", key: "status" },
-  { header: "General Average", key: "generalAverage" },
   { header: "Enrolled At", key: "dateEnrolled" },
-  { header: "Graduated At", key: "graduatedAt" },
-  { header: "Retention Expires At", key: "retentionExpiresAt" },
 ] as const;
 
 export async function GET(request: NextRequest) {
@@ -63,7 +61,6 @@ export async function GET(request: NextRequest) {
        g."status"::text IN ('ACTIVE', 'PROBATIONARY')
        OR (g."status"::text = 'REMOVED' AND ${restoredAfterRemovalSql})
      )`;
-  const hasRetentionColumn = await hasGranteeRetentionColumn();
   const pageKeys = await prisma.$queryRawUnsafe<Array<{
     source: "profile" | "fallback";
     recordId: string;
@@ -140,23 +137,51 @@ export async function GET(request: NextRequest) {
         status: true,
         school: true,
         yearLevel: true,
-        generalAverage: true,
         dateEnrolled: true,
-        graduatedAt: true,
-        ...(hasRetentionColumn ? { retentionExpiresAt: true } : {}),
-        user: { select: { fullName: true, email: true, phoneNumber: true, role: true } },
+        user: {
+          select: {
+            fullName: true,
+            email: true,
+            phoneNumber: true,
+            role: true,
+            skeapApplications: {
+              where: { status: "APPROVED" },
+              orderBy: { submittedAt: "desc" },
+              take: 1,
+              select: { currentCourse: true, contactNumber: true },
+            },
+          },
+        },
       },
     }),
     prisma.user.findMany({
       where: { id: { in: pageKeys.filter((item) => item.source === "fallback").map((item) => item.userId) } },
-      select: { id: true, fullName: true, email: true, phoneNumber: true, createdAt: true },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        createdAt: true,
+        skeapApplications: {
+          where: { status: "APPROVED" },
+          orderBy: { submittedAt: "desc" },
+          take: 1,
+          select: {
+            currentCourse: true,
+            contactNumber: true,
+            school: true,
+            yearLevel: true,
+          },
+        },
+      },
     }),
   ]);
   const profileRows = grantees.map((grantee) => ({
-    fullName: grantee.user.fullName,
+    fullName: formatTitleCaseName(grantee.user.fullName),
     email: grantee.user.email,
-    contactNumber: grantee.user.phoneNumber,
+    contactNumber: grantee.user.skeapApplications[0]?.contactNumber || grantee.user.phoneNumber,
     school: normalizeSkeapSchoolName(grantee.school),
+    course: grantee.user.skeapApplications[0]?.currentCourse || "—",
     yearLevel: grantee.yearLevel,
     status:
       grantee.status === "ACTIVE" ||
@@ -164,22 +189,17 @@ export async function GET(request: NextRequest) {
       (grantee.status === "REMOVED" && grantee.user.role === "GRANTEE")
         ? "Active"
         : grantee.status,
-    generalAverage: grantee.generalAverage,
     dateEnrolled: grantee.dateEnrolled,
-    graduatedAt: grantee.graduatedAt,
-    retentionExpiresAt: getRetentionExpiryDate(grantee),
   }));
   const fallbackRows = fallbackUsers.map((user) => ({
-    fullName: user.fullName,
+    fullName: formatTitleCaseName(user.fullName),
     email: user.email,
-    contactNumber: user.phoneNumber,
-    school: "No school provided",
-    yearLevel: "No year level provided",
+    contactNumber: user.skeapApplications[0]?.contactNumber || user.phoneNumber,
+    school: normalizeSkeapSchoolName(user.skeapApplications[0]?.school || "") || "No school provided",
+    course: user.skeapApplications[0]?.currentCourse || "—",
+    yearLevel: user.skeapApplications[0]?.yearLevel || "No year level provided",
     status: "Active",
-    generalAverage: null,
     dateEnrolled: user.createdAt,
-    graduatedAt: null,
-    retentionExpiresAt: null,
   }));
   const profilesById = new Map(grantees.map((grantee, index) => [grantee.id, profileRows[index]]));
   const fallbacksById = new Map(fallbackUsers.map((user, index) => [`user-${user.id}`, fallbackRows[index]]));

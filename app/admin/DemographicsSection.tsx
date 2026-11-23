@@ -6,6 +6,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -28,11 +29,54 @@ type DemographicsData = Pick<
 
 type YearLevelView = "all" | "highSchool" | "college";
 
+const HIGH_SCHOOL_YEAR_LEVEL_COLORS = [
+  "#0F2942",
+  "#163A5F",
+  "#0369A1",
+  "#0284C7",
+  "#0EA5E9",
+  "#38BDF8",
+] as const;
+const ALL_YEAR_LEVEL_COLORS = [...HIGH_SCHOOL_YEAR_LEVEL_COLORS, "#7DD3FC"] as const;
+const COLLEGE_YEAR_LEVEL_COLORS = [
+  "#0F2942",
+  "#0369A1",
+  "#0284C7",
+  "#38BDF8",
+] as const;
+
 const SEX_SERIES = [
   { key: "male", label: "Male", color: "#0ea5e9" },
   { key: "female", label: "Female", color: "#8b5cf6" },
   { key: "notSpecified", label: "Unspecified", color: "#cbd5e1" },
 ] as const;
+
+function interpolateBlue(start: string, end: string, amount: number) {
+  const channel = (offset: number) => {
+    const from = Number.parseInt(start.slice(offset, offset + 2), 16);
+    const to = Number.parseInt(end.slice(offset, offset + 2), 16);
+    return Math.round(from + (to - from) * amount).toString(16).padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+function getYearLevelColor(index: number, view: YearLevelView, count: number) {
+  if (view === "college") return COLLEGE_YEAR_LEVEL_COLORS[index % COLLEGE_YEAR_LEVEL_COLORS.length];
+  if (view === "highSchool") return HIGH_SCHOOL_YEAR_LEVEL_COLORS[index % HIGH_SCHOOL_YEAR_LEVEL_COLORS.length];
+  if (index < ALL_YEAR_LEVEL_COLORS.length) return ALL_YEAR_LEVEL_COLORS[index];
+
+  const extraColorCount = count - ALL_YEAR_LEVEL_COLORS.length;
+  const amount = (index - ALL_YEAR_LEVEL_COLORS.length + 1) / (extraColorCount + 1);
+  return interpolateBlue("#7DD3FC", "#BAE6FD", amount);
+}
+
+function brightenBlue(hex: string) {
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16);
+    return Math.round(value + (255 - value) * 0.1).toString(16).padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
 
 export default function DemographicsSection({ data }: { data: DemographicsData }) {
   const sexCardRef = useRef<HTMLElement | null>(null);
@@ -46,16 +90,14 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
     highSchool: "Junior & Senior High (Grades 7–12)",
     college: "College (1st–4th Year)",
   }[yearLevelView];
+  const yearLevelTotal = selectedYearLevelData.reduce((total, entry) => total + entry.count, 0);
+  const [hoveredYearLevel, setHoveredYearLevel] = useState<string | null>(null);
   const selectedGenderDistribution =
     sexPopulation === "youth" ? data.youthGenderDistribution : data.activeGranteeGenderDistribution;
   const totalBySex =
     selectedGenderDistribution.male +
     selectedGenderDistribution.female +
     selectedGenderDistribution.notSpecified;
-  const maxYearLevelCount = Math.max(
-    0,
-    ...selectedYearLevelData.map(({ count }) => count),
-  );
   const sexData = SEX_SERIES.map((series) => ({
     name: series.label,
     count: selectedGenderDistribution[series.key],
@@ -71,14 +113,14 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
     {
       label: "Graduated",
       count: data.programOutcomes.graduated,
-      indicatorColor: "#0f766e",
-      segmentClass: "bg-teal-700",
+      indicatorColor: "#0EA5E9",
+      segmentClass: "bg-[#0EA5E9]",
     },
     {
       label: "Removed / Revoked",
       count: data.programOutcomes.removedOrRevoked,
-      indicatorColor: "#e11d48",
-      segmentClass: "bg-rose-500",
+      indicatorColor: "#F43F5E",
+      segmentClass: "bg-[#F43F5E]",
     },
   ];
   const totalOutcomes = outcomes.reduce((total, outcome) => total + outcome.count, 0);
@@ -277,18 +319,18 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
           aria-labelledby="scholars-by-year-title"
           className="min-h-[320px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
         >
-          <header className="flex flex-wrap items-start justify-between gap-2">
+          <header className="flex flex-wrap items-start justify-between gap-x-2 gap-y-2">
             <div className="min-w-0 flex-1">
               <h3 id="scholars-by-year-title" className="text-base font-bold text-slate-900">
                 Scholars by Year Level
               </h3>
               <p className="mt-1 text-xs text-slate-500">{yearLevelSubtitle}</p>
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1.5">
               <div
                 role="group"
                 aria-label="Scholar year-level view"
-                className="inline-flex whitespace-nowrap rounded-full bg-slate-100 p-1"
+                className="inline-flex whitespace-nowrap rounded-full bg-slate-100 p-0.5"
               >
                 {([
                   ["all", "All"],
@@ -300,7 +342,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                     type="button"
                     aria-pressed={yearLevelView === view}
                     onClick={() => setYearLevelView(view)}
-                    className={`rounded-full px-2.5 py-1.5 text-[10px] font-semibold transition-colors ${
+                    className={`rounded-full px-2 py-1.5 text-[10px] font-semibold transition-colors ${
                       yearLevelView === view
                         ? "bg-slate-800 text-white shadow-sm"
                         : "text-slate-500 hover:bg-slate-200"
@@ -319,7 +361,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
           </header>
           <div role="img" aria-label="SKEAP scholars by academic year level" className="mt-4 h-[220px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={selectedYearLevelData} margin={{ top: 10, right: 4, left: 0, bottom: 0 }}>
+              <BarChart data={selectedYearLevelData} margin={{ top: 20, right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis
                   dataKey="yearLevel"
@@ -339,16 +381,49 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   tick={{ fill: "#94a3b8", fontSize: 10 }}
                 />
                 <Tooltip
-                  formatter={(value) => [Number(value).toLocaleString("en-PH"), "Scholars"]}
+                  content={({ active, label }) => {
+                    if (!active) return null;
+                    const entry = selectedYearLevelData.find(
+                      (item) => item.yearLevel === String(label ?? ""),
+                    );
+                    if (!entry) return null;
+                    const percentage = yearLevelTotal > 0
+                      ? (entry.count / yearLevelTotal) * 100
+                      : 0;
+                    return (
+                      <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+                        <p className="font-semibold text-slate-900">{entry.yearLevel}</p>
+                        <p className="mt-1 tabular-nums text-slate-700">
+                          {entry.count.toLocaleString("en-PH")} scholars
+                        </p>
+                        <p className="tabular-nums text-slate-500">
+                          {percentage.toFixed(1)}% share
+                        </p>
+                      </div>
+                    );
+                  }}
                   contentStyle={{ borderRadius: "0.75rem", borderColor: "#e2e8f0", fontSize: "0.75rem" }}
                 />
                 <Bar dataKey="count" name="Scholars" radius={[4, 4, 0, 0]} maxBarSize={38}>
-                  {selectedYearLevelData.map((entry) => (
-                    <Cell
-                      key={entry.yearLevel}
-                      fill={entry.count === maxYearLevelCount ? "#0f172a" : "#0ea5e9"}
-                    />
-                  ))}
+                  <LabelList
+                    dataKey="count"
+                    position="top"
+                    fill="#334155"
+                    fontSize={11}
+                    fontWeight={600}
+                    formatter={(value) => Number(value).toLocaleString("en-PH")}
+                  />
+                  {selectedYearLevelData.map((entry, index) => {
+                    const color = getYearLevelColor(index, yearLevelView, selectedYearLevelData.length);
+                    return (
+                      <Cell
+                        key={entry.yearLevel}
+                        fill={hoveredYearLevel === entry.yearLevel ? brightenBlue(color) : color}
+                        onMouseEnter={() => setHoveredYearLevel(entry.yearLevel)}
+                        onMouseLeave={() => setHoveredYearLevel(null)}
+                      />
+                    );
+                  })}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -412,15 +487,21 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
               className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100"
             >
               {totalOutcomes > 0
-                ? outcomes.map(({ label, count, segmentClass }) => (
-                    <div
-                      key={label}
-                      className={`h-full ${segmentClass}`}
-                      style={{
-                        width: `${(count / Math.max(totalOutcomes, 1)) * 100}%`,
-                      }}
-                    />
-                  ))
+                  ? outcomes.map(({ label, count, segmentClass }, index) => {
+                      const share = count / totalOutcomes;
+                      const gapReduction = (outcomes.length - 1) * 2 * share;
+                      return (
+                        <div
+                          key={label}
+                          className={`h-full ${segmentClass} ${index === 0 ? "rounded-l-full" : ""} ${
+                            index === outcomes.length - 1 ? "rounded-r-full" : ""
+                          }`}
+                          style={{
+                            width: `calc(${share * 100}% - ${gapReduction}px)`,
+                          }}
+                        />
+                      );
+                    })
                 : null}
             </div>
             <div className="mt-3 flex items-baseline justify-between">

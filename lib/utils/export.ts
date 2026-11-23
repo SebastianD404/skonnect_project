@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { formatTitleCaseName } from "@/lib/display-name";
 import { addReportHeading, styleReportTable } from "@/lib/excel-report-style";
 import { formatDate } from "@/lib/utils";
 
@@ -31,12 +32,10 @@ const GRANTEE_HEADERS = [
   "Email",
   "Contact No",
   "School",
+  "Course",
   "Year Level",
   "Status",
-  "General Average",
   "Enrolled At",
-  "Graduated At",
-  "Retention Expires At",
 ];
 
 const SUBMISSION_HEADERS = [
@@ -99,18 +98,15 @@ function formatProfileRow(source: ExportSource): ExportRow {
 }
 
 function formatGranteeRow(source: ExportSource): ExportRow {
-  const average = getValue(source, "generalAverage", "general_average");
   return {
-    Name: getName(source),
+    Name: formatTitleCaseName(getName(source)),
     Email: getText(getValue(source, "email")),
     "Contact No": getContactNo(source),
     School: getText(getValue(source, "school")),
+    Course: getText(getValue(source, "course", "currentCourse", "current_course")),
     "Year Level": getText(getValue(source, "yearLevel", "year_level")),
     Status: getText(getValue(source, "status")),
-    "General Average": typeof average === "number" ? average : getText(average),
     "Enrolled At": getDate(getValue(source, "dateEnrolled", "date_enrolled")),
-    "Graduated At": getDate(getValue(source, "graduatedAt", "graduated_at")),
-    "Retention Expires At": getDate(getValue(source, "retentionExpiresAt", "retention_expires_at")),
   };
 }
 
@@ -153,7 +149,8 @@ export async function exportToExcel<T extends object>(
       header.length,
       ...formattedData.map((row) => String(row[header] ?? "").length)
     );
-    return Math.min(Math.max(maxLength + 5, 12), 60);
+    const minimumWidth = header === "Email" && moduleType === "grantees" ? 36 : 12;
+    return Math.min(Math.max(maxLength + 5, minimumWidth), 60);
   });
 
   const sheetName = moduleType === "kk-profiling" ? "KK Profiling" : moduleType === "submissions" ? "Submissions" : moduleType;

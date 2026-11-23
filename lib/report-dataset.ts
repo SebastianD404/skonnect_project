@@ -6,16 +6,16 @@ import {
   SubmissionStatus,
 } from "@prisma/client";
 import { getAcademicTermScheduleState } from "@/lib/academic-term-schedule";
+import { getSemesterAccountingSnapshot } from "@/lib/accounting/semester-summary";
 import { formatPayrollGranteeName } from "@/lib/accounting-payroll";
 import { PICO_SITIOS } from "@/lib/barangay-sitios";
 import { buildDemographicDistributionRows } from "@/lib/demographic-distribution";
-import { formatDisplayName } from "@/lib/display-name";
-import { getRetentionExpiryDate } from "@/lib/grantee-retention";
+import { formatDisplayName, formatTitleCaseName } from "@/lib/display-name";
 import { getKKMemberArchiveReasonLabel, isKKMemberAgeOutReason } from "@/lib/kk-member-archive";
 import { getNonCompliantGrantees } from "@/lib/non-compliant-grantees";
 import { getSkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
-import { hasGranteeRetentionColumn, prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/prisma";
 import { parseReportDateRange } from "@/lib/report-export";
 
 export const REPORT_KEYS = [
@@ -55,6 +55,12 @@ export type ReportDataset = {
   rows: ReportRow[];
   summary: ReportSummaryMetric[];
   totalCount: number;
+  totalRecipients?: number;
+  allocatedBudget?: number | null;
+  totalDisbursed?: number;
+  fundLeft?: number | null;
+  unclaimedCount?: number;
+  totalUnclaimedAmount?: number;
   grandTotalRow?: ReportRow;
   note?: string;
 };
@@ -113,15 +119,13 @@ const ARCHIVED_MEMBER_COLUMNS: ReportColumn[] = [
 
 const ACTIVE_SCHOLAR_COLUMNS: ReportColumn[] = [
   { header: "Name", key: "fullName", width: 32 },
-  { header: "Email", key: "email", width: 34 },
+  { header: "Email", key: "email", width: 36 },
   { header: "Contact No", key: "contactNumber", width: 20 },
   { header: "School", key: "school", width: 36 },
+  { header: "Course", key: "course", width: 28 },
   { header: "Year Level", key: "yearLevel", width: 22 },
   { header: "Status", key: "status", width: 16 },
-  { header: "General Average", key: "generalAverage", width: 20 },
   { header: "Enrolled At", key: "dateEnrolled", width: 18, numFmt: "mmm d, yyyy" },
-  { header: "Graduated At", key: "graduatedAt", width: 18, numFmt: "mmm d, yyyy" },
-  { header: "Retention Expires At", key: "retentionExpiresAt", width: 22, numFmt: "mmm d, yyyy" },
 ];
 
 const WAITLIST_COLUMNS: ReportColumn[] = [
@@ -189,8 +193,8 @@ const TITLES: Record<ReportKey, string> = {
   graduated_scholars: "Graduated Scholars Archive",
   revoked_grantees: "Revoked Grantees (with reasons)",
   skeap_financial: "SKEAP Financial Masterlist (Current Semester)",
-  cash_disbursement_receipts: "Cash Disbursement Payout Receipts",
-  unclaimed_allowances: "Unclaimed SKEAP Allowances",
+  cash_disbursement_receipts: "Disbursed SKEAP Payouts",
+  unclaimed_allowances: "Unclaimed SKEAP Payouts",
 };
 
 const ARCHIVED_AGE_OUT_REASONS = [
@@ -481,7 +485,6 @@ async function buildActiveScholarsDataset(filters: Record<string, string>): Prom
     g."status"::text IN ('ACTIVE', 'PROBATIONARY')
     OR (g."status"::text = 'REMOVED' AND ${restoredAfterRemovalSql})
   )`;
-  const hasRetentionColumn = await hasGranteeRetentionColumn();
   const pageKeys = await prisma.$queryRawUnsafe<Array<{
     source: "profile" | "fallback";
     recordId: string;
@@ -530,23 +533,51 @@ async function buildActiveScholarsDataset(filters: Record<string, string>): Prom
         status: true,
         school: true,
         yearLevel: true,
-        generalAverage: true,
         dateEnrolled: true,
-        graduatedAt: true,
-        ...(hasRetentionColumn ? { retentionExpiresAt: true } : {}),
-        user: { select: { fullName: true, email: true, phoneNumber: true, role: true } },
+        user: {
+          select: {
+            fullName: true,
+            email: true,
+            phoneNumber: true,
+            role: true,
+            skeapApplications: {
+              where: { status: SubmissionStatus.APPROVED },
+              orderBy: { submittedAt: "desc" },
+              take: 1,
+              select: { currentCourse: true, contactNumber: true },
+            },
+          },
+        },
       },
     }),
     prisma.user.findMany({
       where: { id: { in: fallbackIds } },
-      select: { id: true, fullName: true, email: true, phoneNumber: true, createdAt: true },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        createdAt: true,
+        skeapApplications: {
+          where: { status: SubmissionStatus.APPROVED },
+          orderBy: { submittedAt: "desc" },
+          take: 1,
+          select: {
+            currentCourse: true,
+            contactNumber: true,
+            school: true,
+            yearLevel: true,
+          },
+        },
+      },
     }),
   ]);
   const profileRows = grantees.map((grantee) => ({
-    fullName: grantee.user.fullName,
+    fullName: formatTitleCaseName(grantee.user.fullName),
     email: grantee.user.email,
-    contactNumber: grantee.user.phoneNumber || "—",
+    contactNumber: grantee.user.skeapApplications[0]?.contactNumber || grantee.user.phoneNumber || "—",
     school: normalizeSkeapSchoolName(grantee.school),
+    course: grantee.user.skeapApplications[0]?.currentCourse || "—",
     yearLevel: grantee.yearLevel,
     status:
       grantee.status === "ACTIVE" ||
@@ -554,22 +585,17 @@ async function buildActiveScholarsDataset(filters: Record<string, string>): Prom
       (grantee.status === "REMOVED" && grantee.user.role === "GRANTEE")
         ? "Active"
         : grantee.status,
-    generalAverage: grantee.generalAverage ?? "—",
     dateEnrolled: grantee.dateEnrolled,
-    graduatedAt: grantee.graduatedAt ?? "—",
-    retentionExpiresAt: getRetentionExpiryDate(grantee) ?? "—",
   }));
   const fallbackRows = fallbackUsers.map((user) => ({
-    fullName: user.fullName,
+    fullName: formatTitleCaseName(user.fullName),
     email: user.email,
-    contactNumber: user.phoneNumber || "—",
-    school: "No school provided",
-    yearLevel: "No year level provided",
+    contactNumber: user.skeapApplications[0]?.contactNumber || user.phoneNumber || "—",
+    school: normalizeSkeapSchoolName(user.skeapApplications[0]?.school || "") || "No school provided",
+    course: user.skeapApplications[0]?.currentCourse || "—",
+    yearLevel: user.skeapApplications[0]?.yearLevel || "No year level provided",
     status: "Active",
-    generalAverage: "—",
     dateEnrolled: user.createdAt,
-    graduatedAt: "—",
-    retentionExpiresAt: "—",
   }));
   const profilesById = new Map(grantees.map((grantee, index) => [grantee.id, profileRows[index]]));
   const fallbacksById = new Map(fallbackUsers.map((user, index) => [`user-${user.id}`, fallbackRows[index]]));
@@ -849,16 +875,18 @@ async function buildFinancialDataset(
 ): Promise<ReportDataset> {
   const parsedRange = dateRange(filters);
   if (parsedRange.error) throw new ReportDatasetError(parsedRange.error);
-  const semesterId = filters.semesterId?.trim();
-  const semesterName = filters.semester?.trim();
-  if (!semesterId && !semesterName) throw new ReportDatasetError("A semester is required.");
-  const semesterRecord = semesterId
-    ? await prisma.semester.findUnique({ where: { id: semesterId }, select: { name: true } })
-    : null;
-  const semester = (semesterRecord?.name ?? semesterName ?? semesterId ?? "")
-    .replace(/\s*\(Current\)$/i, "")
-    .trim();
-  if (!semester) throw new ReportDatasetError("A valid semester is required.");
+  let accountingSnapshot;
+  try {
+    accountingSnapshot = await getSemesterAccountingSnapshot(
+      filters.semesterId?.trim() || filters.semester?.trim() || undefined,
+    );
+  } catch (error) {
+    throw new ReportDatasetError(
+      error instanceof Error ? error.message : "A valid semester is required.",
+    );
+  }
+  const accountingSummary = accountingSnapshot.summary;
+  const semester = accountingSummary.semester;
   const reportType = reportKey === "cash_disbursement_receipts"
     ? "received_payouts"
     : reportKey === "unclaimed_allowances"
@@ -877,32 +905,15 @@ async function buildFinancialDataset(
         }
       : {}),
   };
-  const payoutStatus = reportType === "received_payouts"
-    ? "received"
-    : reportType === "unclaimed_payouts"
-      ? "unclaimed"
-      : undefined;
-  if (payoutStatus === "unclaimed") {
+  if (reportType === "received_payouts") {
     where.payout = {
       is: {
-        status: AccountingPayoutStatus.DISBURSED_UNCONFIRMED,
-        semester,
-        disbursedAt: { not: null },
-        claimedAt: null,
-      },
-    };
-  } else if (payoutStatus === "received") {
-    where.payout = {
-      is: {
-        disbursedAt: {
-          not: null,
-          ...(parsedRange.startDate ? { gte: parsedRange.startDate } : {}),
-          ...(parsedRange.endDateExclusive ? { lt: parsedRange.endDateExclusive } : {}),
-        },
+        status: AccountingPayoutStatus.CONFIRMED,
+        semester: { equals: semester, mode: "insensitive" },
       },
     };
   }
-  const grantees = await prisma.grantee.findMany({
+  const grantees = reportType === "unclaimed_payouts" ? [] : await prisma.grantee.findMany({
     where,
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     select: {
@@ -918,33 +929,86 @@ async function buildFinancialDataset(
         take: 1,
         select: { semester: true, status: true },
       },
-      payout: { select: { status: true, disbursedAt: true, claimedAt: true } },
+      payout: { select: { amount: true, status: true, disbursedAt: true, claimedAt: true } },
     },
   });
-  const rows = grantees.map((grantee, index) => ({
-    no: index + 1,
-    name: formatPayrollGranteeName(grantee.user.kkProfile, grantee.user.fullName),
-    position: "Scholar",
-    incentiveA: 5000,
-    incentiveB: null,
-    incentiveC: null,
-    total: 5000,
-    netAmountDue: 5000,
-    signature: null,
-  }));
+  const rows = reportType === "unclaimed_payouts"
+    ? accountingSnapshot.unclaimedScholars.map((scholar, index) => ({
+        no: index + 1,
+        name: scholar.name,
+        position: "Scholar",
+        incentiveA: scholar.amount,
+        incentiveB: null,
+        incentiveC: null,
+        total: scholar.amount,
+        netAmountDue: scholar.amount,
+        signature: null,
+      }))
+    : grantees.map((grantee, index) => {
+        const payoutAmount = reportType === "master_payroll"
+          ? 5000
+          : grantee.payout?.amount ?? 0;
+        return {
+          no: index + 1,
+          name: formatPayrollGranteeName(grantee.user.kkProfile, grantee.user.fullName),
+          position: "Scholar",
+          incentiveA: payoutAmount,
+          incentiveB: null,
+          incentiveC: null,
+          total: payoutAmount,
+          netAmountDue: payoutAmount,
+          signature: null,
+        };
+      });
+  const totalDisbursed = reportType === "master_payroll"
+    ? rows.reduce((total, row) => total + Number(row.total ?? 0), 0)
+    : accountingSummary.totalDisbursed;
+  const allocatedBudget = accountingSummary.allocatedBudget;
+  const totalUnclaimedAmount = accountingSummary.totalUnclaimed;
+  const fundLeft = accountingSummary.fundLeft;
+  const totalRecipients = accountingSummary.disbursedCount;
+  const financialSummary = reportType === "received_payouts"
+    ? [
+        { label: "Total Recipients", value: totalRecipients },
+        { label: "Allocated Budget", value: allocatedBudget ?? "Not set" },
+        { label: "Total Disbursed", value: totalDisbursed },
+        { label: "Fund Left", value: fundLeft ?? "Not set" },
+      ]
+    : reportType === "unclaimed_payouts"
+      ? [
+          { label: "Unclaimed Scholars", value: accountingSummary.unclaimedCount },
+          { label: "Allocated Budget", value: allocatedBudget ?? "Not set" },
+          { label: "Total Unclaimed Amount", value: totalUnclaimedAmount },
+          { label: "Fund Left", value: fundLeft ?? "Not set" },
+        ]
+    : null;
+  const grandTotalAmount = reportType === "unclaimed_payouts"
+    ? totalUnclaimedAmount
+    : totalDisbursed;
   return {
     title: TITLES[reportKey],
     columns: PAYROLL_COLUMNS,
     rows,
-    summary: summary(
+    summary: financialSummary ?? summary(
       rows.length,
       {
         label: reportKey === "skeap_financial" ? "Total Payroll Amount" : "Total Disbursed Amount",
-        value: rows.length * 5000,
+        value: totalDisbursed,
       },
       { label: "Semester", value: semester },
     ),
     totalCount: rows.length,
+    ...(reportType === "received_payouts"
+      ? { totalRecipients, allocatedBudget, totalDisbursed, fundLeft }
+      : {}),
+    ...(reportType === "unclaimed_payouts"
+      ? {
+          unclaimedCount: accountingSummary.unclaimedCount,
+          totalUnclaimedAmount,
+          allocatedBudget,
+          fundLeft,
+        }
+      : {}),
     grandTotalRow: {
       no: null,
       name: "TOTAL",
@@ -952,8 +1016,8 @@ async function buildFinancialDataset(
       incentiveA: null,
       incentiveB: null,
       incentiveC: null,
-      total: rows.length * 5000,
-      netAmountDue: rows.length * 5000,
+      total: grandTotalAmount,
+      netAmountDue: grandTotalAmount,
       signature: null,
     },
   };

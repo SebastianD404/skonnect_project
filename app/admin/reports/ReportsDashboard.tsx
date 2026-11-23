@@ -219,6 +219,7 @@ export default function ReportsDashboard({ sections }: { sections: ReportSection
       ) : null}
       {previewReport ? (
         <ReportPreviewModal
+          key={previewReport.href}
           report={previewReport}
           archivedReasonFilter={archivedReasonFilter}
           onArchivedReasonChange={setArchivedReasonFilter}

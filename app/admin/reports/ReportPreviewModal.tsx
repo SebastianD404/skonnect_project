@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Banknote,
   BarChart2,
   BarChart3,
   GraduationCap,
   Download,
   FileSpreadsheet,
   LoaderCircle,
+  PiggyBank,
   UserMinus,
   Users,
   UsersRound,
+  Wallet,
   X,
 } from "lucide-react";
 import type { ReportCard } from "./ReportsDashboard";
@@ -37,18 +40,24 @@ type ReportPreviewResponse = ReportDataset & {
   previewLimit: number;
 };
 
+const PHP_CURRENCY_FORMATTER = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+});
+
 function getActiveFilterLabels(
   report: ReportCard,
   archivedReasonFilter: string,
   archivedStartDate: string,
   archivedEndDate: string,
+  selectedSemester: string,
 ) {
   const params = new URL(report.href, "http://reports.local").searchParams;
   const labels: string[] = [];
   if (params.get("filter") === "all_approved") labels.push("Approved profiles");
   if (params.has("classification")) labels.push(params.get("classification") ?? "");
   if (params.get("skVoter") === "true") labels.push("SK Registered Voters");
-  if (params.has("semester")) labels.push(`Semester: ${params.get("semester")}`);
+  if (params.has("semester")) labels.push(`Semester: ${selectedSemester || params.get("semester")}`);
   if (report.reportKey === "archived_youth") {
     if (archivedReasonFilter !== "all") {
       labels.push(`Reason: ${ARCHIVE_REASON_FILTER_LABELS[archivedReasonFilter] ?? archivedReasonFilter}`);
@@ -136,6 +145,11 @@ export default function ReportPreviewModal({
     preview: ReportPreviewResponse | null;
     error: string | null;
   }>({ key: "", preview: null, error: null });
+  const [selectedSemester, setSelectedSemester] = useState(() => (
+    new URL(report.href, "http://reports.local").searchParams.get("semester")
+      ?? report.semesterOptions?.[0]?.value
+      ?? ""
+  ));
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -151,8 +165,12 @@ export default function ReportPreviewModal({
       if (archivedEndDate) params.set("endDate", archivedEndDate);
       else params.delete("endDate");
     }
+    if (report.semesterOptions?.length) {
+      if (selectedSemester) params.set("semester", selectedSemester);
+      else params.delete("semester");
+    }
     return params;
-  }, [report, archivedEndDate, archivedReasonFilter, archivedStartDate]);
+  }, [report, archivedEndDate, archivedReasonFilter, archivedStartDate, selectedSemester]);
 
   const requestKey = [
     report.href,
@@ -160,6 +178,7 @@ export default function ReportPreviewModal({
     archivedReasonFilter,
     archivedStartDate,
     archivedEndDate,
+    selectedSemester,
   ].join("|");
   const stateMatchesRequest = previewState.key === requestKey;
   const preview = stateMatchesRequest ? previewState.preview : null;
@@ -205,8 +224,14 @@ export default function ReportPreviewModal({
   }, [isDownloading, onClose]);
 
   const activeFilters = useMemo(
-    () => getActiveFilterLabels(report, archivedReasonFilter, archivedStartDate, archivedEndDate),
-    [report, archivedEndDate, archivedReasonFilter, archivedStartDate],
+    () => getActiveFilterLabels(
+      report,
+      archivedReasonFilter,
+      archivedStartDate,
+      archivedEndDate,
+      selectedSemester,
+    ),
+    [report, archivedEndDate, archivedReasonFilter, archivedStartDate, selectedSemester],
   );
 
   const downloadFullReport = async () => {
@@ -235,16 +260,72 @@ export default function ReportPreviewModal({
     ? BarChart3
     : FileSpreadsheet;
   const isFullCensus = report.reportKey === "full_kk_census";
+  const isDisbursedPayouts = report.reportKey === "cash_disbursement_receipts";
+  const isUnclaimedPayouts = report.reportKey === "unclaimed_allowances";
+  const fundIsDepleted = typeof preview?.fundLeft === "number" && preview.fundLeft <= 0;
+  const unclaimedFundAccent = preview?.fundLeft === null || preview?.fundLeft === undefined
+    ? "border-t-slate-300"
+    : fundIsDepleted
+      ? "border-t-rose-500"
+      : "border-t-sky-500";
+  const unclaimedFundIconColor = preview?.fundLeft === null || preview?.fundLeft === undefined
+    ? "text-slate-400"
+    : fundIsDepleted
+      ? "text-rose-600"
+      : "text-sky-600";
+  const fundAccent = preview?.fundLeft === null || preview?.fundLeft === undefined
+    ? "border-t-slate-300"
+    : fundIsDepleted
+      ? "border-t-rose-500"
+      : "border-t-emerald-500";
+  const fundIconColor = preview?.fundLeft === null || preview?.fundLeft === undefined
+    ? "text-slate-400"
+    : fundIsDepleted
+      ? "text-rose-600"
+      : "text-emerald-600";
   const summaryIcons = isFullCensus
     ? [Users, GraduationCap, UserMinus, BarChart2] as const
-    : [UsersRound, GraduationCap, BarChart3] as const;
+    : isDisbursedPayouts
+      ? [Users, Wallet, Banknote, PiggyBank] as const
+      : isUnclaimedPayouts
+        ? [Users, Wallet, Banknote, PiggyBank] as const
+      : [UsersRound, GraduationCap, BarChart3] as const;
   const summaryAccents = isFullCensus
     ? ["border-t-[#0F2A43]", "border-t-emerald-500", "border-t-amber-500", "border-t-sky-500"] as const
-    : ["border-t-[#0F2A43]", "border-t-teal-500", "border-t-sky-500"] as const;
+    : isDisbursedPayouts
+      ? [
+          "border-t-[#0F2A43]",
+          "border-t-sky-500",
+          "border-t-amber-500",
+          fundAccent,
+        ] as const
+    : isUnclaimedPayouts
+      ? [
+          "border-t-[#0F2A43]",
+          "border-t-sky-500",
+          "border-t-amber-500",
+          unclaimedFundAccent,
+        ] as const
+      : ["border-t-[#0F2A43]", "border-t-teal-500", "border-t-sky-500"] as const;
   const summaryIconColors = isFullCensus
     ? ["text-[#0F2A43]", "text-emerald-600", "text-amber-600", "text-sky-600"] as const
-    : ["text-slate-400", "text-slate-400", "text-slate-400"] as const;
-  const summaryCardCount = isFullCensus ? 4 : 3;
+    : isDisbursedPayouts
+      ? [
+          "text-[#0F2A43]",
+          "text-sky-600",
+          "text-amber-600",
+          fundIconColor,
+        ] as const
+    : isUnclaimedPayouts
+      ? [
+          "text-[#0F2A43]",
+          "text-sky-600",
+          "text-amber-600",
+          unclaimedFundIconColor,
+        ] as const
+      : ["text-slate-400", "text-slate-400", "text-slate-400"] as const;
+  const summaryCardCount = isFullCensus || isDisbursedPayouts || isUnclaimedPayouts ? 4 : 3;
+  const summaryGridClass = "grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4";
 
   return (
     <div
@@ -306,13 +387,41 @@ export default function ReportPreviewModal({
           </div>
         </header>
 
-        <div className="grid shrink-0 grid-cols-1 gap-3.5 border-b border-slate-100 px-6 py-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="shrink-0 border-b border-slate-100 px-6 py-4">
+          {report.semesterOptions?.length ? (
+            <label className="mb-3 block max-w-sm space-y-1 text-xs font-semibold text-slate-600">
+              <span>Semester</span>
+              <select
+                aria-label="Filter report by semester"
+                value={selectedSemester}
+                onChange={(event) => setSelectedSemester(event.target.value)}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+              >
+                {report.semesterOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div className={`grid ${summaryGridClass}`}>
           {preview?.summary.map((metric, index) => {
             const SummaryIcon = summaryIcons[index % summaryIcons.length];
+            const isCurrencyMetric = isDisbursedPayouts
+              ? metric.label !== "Total Recipients"
+              : isUnclaimedPayouts
+                ? metric.label !== "Unclaimed Scholars"
+                : false;
+            const metricValue = typeof metric.value === "number"
+              ? isCurrencyMetric
+                ? PHP_CURRENCY_FORMATTER.format(metric.value)
+                : metric.value.toLocaleString("en-PH")
+              : metric.label.toLowerCase() === "semester"
+                ? metric.value.replace(/\b(First|Second) Semester$/i, "$1 Sem")
+                : metric.value;
             return (
               <div
                 key={metric.label}
-                className={`h-[82px] min-w-0 rounded-xl border border-slate-200/80 border-t-2 bg-gradient-to-b from-white to-slate-50/60 p-4 shadow-xs ${summaryAccents[index % summaryAccents.length]}`}
+                className={`h-[100px] min-w-0 rounded-xl border border-slate-200/80 border-t-2 bg-gradient-to-b from-white to-slate-50/60 p-4 shadow-xs ${summaryAccents[index % summaryAccents.length]}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <p className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -321,16 +430,17 @@ export default function ReportPreviewModal({
                   <SummaryIcon aria-hidden="true" className={`h-4 w-4 shrink-0 ${summaryIconColors[index % summaryIconColors.length]}`} />
                 </div>
                 <p className="mt-2 truncate text-xl font-bold tabular-nums text-slate-900">
-                  {metric.value.toLocaleString("en-PH")}
+                  {metricValue}
                 </p>
               </div>
             );
           })}
           {isLoading
             ? Array.from({ length: summaryCardCount }, (_, index) => (
-                <div key={index} className="h-[82px] animate-pulse rounded-xl border border-slate-100 bg-slate-100/70" />
+                <div key={index} className="h-[100px] animate-pulse rounded-xl border border-slate-100 bg-slate-100/70" />
               ))
             : null}
+          </div>
         </div>
 
         {report.reportKey === "archived_youth" ? (

@@ -328,7 +328,7 @@ export default function AdminSidebar({
       ],
     },
     {
-      title: "Reports & Exports",
+      title: "Reports",
       items: [
         { label: "Generate Reports", href: "/admin/reports", icon: Download },
       ],

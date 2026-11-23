@@ -215,7 +215,7 @@ export default function AdminGranteesPageClient({
             <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Grantee Status</span>
             <h1 className="mb-1.5 mt-0.5 text-2xl font-bold tracking-tight text-slate-900">Track scholar progress</h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-500">
-              See the latest status, academic average, and enrollment details for every approved grantee.
+              See the latest status, school program, and enrollment details for every approved grantee.
             </p>
           </div>
         </header>

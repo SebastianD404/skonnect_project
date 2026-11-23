@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, Wallet, Search, SearchX, Inbox, Download, LoaderCircle, ChevronDown, RefreshCw, X } from "lucide-react";
 import type { AccountingTermOption } from "@/lib/accounting-term";
+import type { SemesterAccountingSummary } from "@/lib/accounting/semester-summary";
 import { formatDate } from "@/lib/utils";
 import {
   type AccountingSubmissionState,
@@ -66,16 +67,18 @@ function SubmissionStatusBadge({
 export default function AdminAccountingClient() {
   const [grantees, setGrantees] = useState<Grantee[]>([]);
   const [totalBudget, setTotalBudget] = useState<number | null>(null);
+  const [accountingSummary, setAccountingSummary] = useState<SemesterAccountingSummary | null>(null);
   const [query, setQuery] = useState("");
   const [recentSemesters, setRecentSemesters] = useState<AccountingTermOption[]>([]);
   const [selectedSemester, setSelectedSemester] = useState("");
 
-  const claimedCount = useMemo(
-    () => grantees.filter((g) => g.status !== "Pending Payout").length,
-    [grantees],
-  );
+  const claimedCount = accountingSummary?.disbursedCount ?? 0;
 
-  const remainingBudget = useMemo(() => (totalBudget ?? 0) - claimedCount * GRANT_AMOUNT, [totalBudget, claimedCount]);
+  const totalDisbursed = accountingSummary?.totalDisbursed ?? 0;
+  const remainingBudget = useMemo(
+    () => (totalBudget ?? 0) - totalDisbursed,
+    [totalBudget, totalDisbursed],
+  );
 
   const [loading, setLoading] = useState(true);
   const [isRevalidating, setIsRevalidating] = useState(false);
@@ -316,16 +319,19 @@ export default function AdminAccountingClient() {
       const cleanedSemester = String(selectedSemester).replace(/\s*\(Current\)$/i, "").trim();
       const encoded = encodeURIComponent(cleanedSemester);
       const fetchOptions = { cache: "no-store" as const, signal: controller.signal };
-      const [granteesResponse, budgetResponse] = await Promise.all([
+      const [granteesResponse, budgetResponse, summaryResponse] = await Promise.all([
         fetch(`/api/grantees?semester=${encoded}`, fetchOptions),
         fetch(`/api/budget?semester=${encoded}`, fetchOptions),
+        fetch(`/api/admin/accounting/summary?semester=${encoded}`, fetchOptions),
       ]);
 
       if (!granteesResponse.ok) throw new Error("Failed to load grantees");
       if (!budgetResponse.ok) throw new Error("Failed to load settings");
+      if (!summaryResponse.ok) throw new Error("Failed to load accounting summary");
 
       const granteeData: unknown = await granteesResponse.json();
       const budgetData: unknown = await budgetResponse.json();
+      const summaryData: unknown = await summaryResponse.json();
       if (requestVersion !== accountingRequestVersionRef.current || controller.signal.aborted) return;
       if (
         !showLoading &&
@@ -338,6 +344,28 @@ export default function AdminAccountingClient() {
       const list = isRecord(granteeData) && Array.isArray(granteeData.grantees)
         ? granteeData.grantees
         : [];
+      if (
+        !isRecord(summaryData) ||
+        typeof summaryData.semester !== "string" ||
+        typeof summaryData.disbursedCount !== "number" ||
+        typeof summaryData.totalDisbursed !== "number" ||
+        typeof summaryData.unclaimedCount !== "number" ||
+        typeof summaryData.totalUnclaimed !== "number" ||
+        !(summaryData.allocatedBudget === null || typeof summaryData.allocatedBudget === "number") ||
+        !(summaryData.fundLeft === null || typeof summaryData.fundLeft === "number")
+      ) {
+        throw new Error("The accounting summary response is invalid.");
+      }
+      setAccountingSummary({
+        semester: summaryData.semester,
+        semesterId: typeof summaryData.semesterId === "string" ? summaryData.semesterId : null,
+        allocatedBudget: summaryData.allocatedBudget,
+        disbursedCount: summaryData.disbursedCount,
+        totalDisbursed: summaryData.totalDisbursed,
+        unclaimedCount: summaryData.unclaimedCount,
+        totalUnclaimed: summaryData.totalUnclaimed,
+        fundLeft: summaryData.fundLeft,
+      });
       const mappedGrantees = list.flatMap((value): Grantee[] => {
         if (!isRecord(value) || typeof value.id !== "string") return [];
 
@@ -916,7 +944,7 @@ export default function AdminAccountingClient() {
               </div>
                 <div className="text-right text-sm text-slate-500">
                 <div>Budget: {formatter.format(totalBudget ?? 0)}</div>
-                <div className="mt-1">Disbursed: {claimedCount} • {formatter.format(claimedCount * GRANT_AMOUNT)}</div>
+                <div className="mt-1">Disbursed: {claimedCount} • {formatter.format(totalDisbursed)}</div>
               </div>
             </div>
           </div>

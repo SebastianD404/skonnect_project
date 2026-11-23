@@ -1,10 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ memberQuery: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  memberQuery: vi.fn(),
+  rawQuery: vi.fn(),
+  granteeFindMany: vi.fn(),
+  userFindMany: vi.fn(),
+  semesterFindFirst: vi.fn(),
+  semesterFindUnique: vi.fn(),
+  budgetFindUnique: vi.fn(),
+  accountingPayoutAggregate: vi.fn(),
+  accountingPayoutCount: vi.fn(),
+  academicTermScheduleFindMany: vi.fn(),
+  skeapApplicationFindMany: vi.fn(),
+}));
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { $queryRaw: mocks.memberQuery },
-  hasGranteeRetentionColumn: vi.fn(),
+  prisma: {
+    $queryRaw: mocks.memberQuery,
+    $queryRawUnsafe: mocks.rawQuery,
+    grantee: { findMany: mocks.granteeFindMany },
+    user: { findMany: mocks.userFindMany },
+    semester: {
+      findFirst: mocks.semesterFindFirst,
+      findUnique: mocks.semesterFindUnique,
+    },
+    adminSettings: { findUnique: mocks.budgetFindUnique },
+    accountingPayout: {
+      aggregate: mocks.accountingPayoutAggregate,
+      count: mocks.accountingPayoutCount,
+    },
+    academicTermSchedule: { findMany: mocks.academicTermScheduleFindMany },
+    skeapApplication: { findMany: mocks.skeapApplicationFindMany },
+  },
 }));
 
 import { buildReportDataset } from "@/lib/report-dataset";
@@ -12,6 +39,8 @@ import { buildReportDataset } from "@/lib/report-dataset";
 describe("buildReportDataset", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.academicTermScheduleFindMany.mockResolvedValue([]);
+    mocks.skeapApplicationFindMany.mockResolvedValue([]);
   });
 
   it("uses the export column definitions and computes summaries from the full KK dataset", async () => {
@@ -93,5 +122,212 @@ describe("buildReportDataset", () => {
       { label: "Out-of-School Youth", value: 3 },
       { label: "Male / Female", value: "2 / 1" },
     ]);
+  });
+
+  it("uses only current scholar fields and approved SKEAP application details", async () => {
+    mocks.rawQuery.mockResolvedValue([{ source: "profile", recordId: "grantee-1", userId: "user-1" }]);
+    mocks.granteeFindMany.mockResolvedValue([{
+      id: "grantee-1",
+      status: "ACTIVE",
+      school: "King's College of the Philippines",
+      yearLevel: "2nd Year",
+      dateEnrolled: new Date("2025-08-01T00:00:00.000Z"),
+      user: {
+        fullName: "JANE DOE",
+        email: "demo-youth-1234@demo.skonnect.invalid",
+        phoneNumber: "555-0101",
+        role: "GRANTEE",
+        skeapApplications: [{ currentCourse: "BS Computer Science", contactNumber: "555-0102" }],
+      },
+    }]);
+    mocks.userFindMany.mockResolvedValue([]);
+
+    const dataset = await buildReportDataset("active_scholars", {});
+
+    expect(dataset.columns.map(({ header }) => header)).toEqual([
+      "Name",
+      "Email",
+      "Contact No",
+      "School",
+      "Course",
+      "Year Level",
+      "Status",
+      "Enrolled At",
+    ]);
+    expect(dataset.columns.find(({ header }) => header === "Email")?.width).toBeGreaterThanOrEqual(36);
+    expect(dataset.rows[0]).toMatchObject({
+      fullName: "Jane Doe",
+      email: "demo-youth-1234@demo.skonnect.invalid",
+      contactNumber: "555-0102",
+      course: "BS Computer Science",
+    });
+    expect(dataset.rows[0]).not.toHaveProperty("generalAverage");
+    expect(dataset.rows[0]).not.toHaveProperty("graduatedAt");
+    expect(dataset.rows[0]).not.toHaveProperty("retentionExpiresAt");
+  });
+
+  it("adds semester-specific payout budget and balance metrics", async () => {
+    const semester = "2026-2027 First Semester";
+    mocks.semesterFindFirst.mockResolvedValue({ id: "semester-1", name: semester });
+    mocks.budgetFindUnique.mockResolvedValue({ totalBudget: 50_000 });
+    mocks.accountingPayoutAggregate.mockImplementation(({ where }) =>
+      Promise.resolve({
+        _sum: {
+          amount: where.status === "CONFIRMED" ? 35_000 : 0,
+        },
+      }),
+    );
+    mocks.accountingPayoutCount.mockImplementation(({ where }) =>
+      Promise.resolve(where.status === "CONFIRMED" ? 7 : 0),
+    );
+    mocks.granteeFindMany.mockResolvedValue(Array.from({ length: 7 }, (_, index) => ({
+      id: `grantee-${index + 1}`,
+      userId: `user-${index + 1}`,
+      entryAcademicYear: "2026-2027",
+      entrySemester: "First Semester",
+      dateEnrolled: new Date(),
+      user: {
+        fullName: `Scholar ${index + 1}`,
+        kkProfile: null,
+      },
+      submissions: [],
+      payout: {
+        amount: 5_000,
+        status: "CONFIRMED",
+        semester,
+        disbursedAt: new Date(),
+        claimedAt: new Date(),
+      },
+    })));
+
+    const dataset = await buildReportDataset("cash_disbursement_receipts", { semester });
+
+    expect(dataset).toMatchObject({
+      totalRecipients: 7,
+      allocatedBudget: 50_000,
+      totalDisbursed: 35_000,
+      fundLeft: 15_000,
+    });
+    expect(dataset.summary).toEqual([
+      { label: "Total Recipients", value: 7 },
+      { label: "Allocated Budget", value: 50_000 },
+      { label: "Total Disbursed", value: 35_000 },
+      { label: "Fund Left", value: 15_000 },
+    ]);
+    expect(dataset.rows).toHaveLength(7);
+    expect(dataset.rows[0].total).toBe(5_000);
+    const payoutReportQuery = mocks.granteeFindMany.mock.calls
+      .find(([query]) => query.where.payout !== undefined)?.[0];
+    expect(payoutReportQuery?.where.payout.is.semester).toEqual({
+      equals: semester,
+      mode: "insensitive",
+    });
+    expect(mocks.budgetFindUnique).toHaveBeenCalledWith({
+      where: { key: "semester_budget:semester-1" },
+      select: { totalBudget: true },
+    });
+  });
+
+  it("calculates unclaimed, claimed, and remaining budget for the selected semester", async () => {
+    const semester = "2026-2027 First Semester";
+    mocks.semesterFindFirst.mockResolvedValue({ id: "semester-1", name: semester });
+    mocks.budgetFindUnique.mockResolvedValue({ totalBudget: 50_000 });
+    mocks.accountingPayoutAggregate.mockImplementation(({ where }) =>
+      Promise.resolve({
+        _sum: {
+          amount: where.status === "CONFIRMED" ? 20_000 : 15_000,
+        },
+      }),
+    );
+    mocks.accountingPayoutCount.mockImplementation(({ where }) =>
+      Promise.resolve(where.status === "CONFIRMED" ? 4 : 3),
+    );
+    const makeScholar = ({
+      id,
+      firstName,
+      lastName,
+      status,
+      payout,
+    }: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      status: string;
+      payout: { amount: number; status: string; semester: string } | null;
+    }) => ({
+      id: `grantee-${id}`,
+      userId: `user-${id}`,
+      entryAcademicYear: "2026-2027",
+      entrySemester: "First Semester",
+      dateEnrolled: new Date(),
+      user: {
+        fullName: `${firstName} ${lastName}`,
+        kkProfile: { firstName, middleName: null, lastName },
+      },
+      submissions: [{ semester, status, submittedAt: new Date() }],
+      payout,
+    });
+    mocks.granteeFindMany.mockResolvedValue([
+      makeScholar({
+        id: "yap",
+        firstName: "Ana",
+        lastName: "Yap",
+        status: "APPROVED",
+        payout: null,
+      }),
+      makeScholar({
+        id: "bautista",
+        firstName: "Bea",
+        lastName: "Bautista",
+        status: "APPROVED",
+        payout: { amount: 0, status: "PENDING", semester },
+      }),
+      makeScholar({
+        id: "cruz",
+        firstName: "Carol",
+        lastName: "Cruz",
+        status: "APPROVED",
+        payout: { amount: 7_000, status: "DISBURSED_UNCONFIRMED", semester },
+      }),
+      makeScholar({
+        id: "acosta",
+        firstName: "Aldrin",
+        lastName: "Acosta",
+        status: "DRAFT",
+        payout: null,
+      }),
+      makeScholar({
+        id: "dizon",
+        firstName: "Dina",
+        lastName: "Dizon",
+        status: "APPROVED",
+        payout: { amount: 5_000, status: "CONFIRMED", semester },
+      }),
+    ]);
+
+    const dataset = await buildReportDataset("unclaimed_allowances", { semester });
+
+    expect(dataset).toMatchObject({
+      unclaimedCount: 3,
+      totalUnclaimedAmount: 17_000,
+      allocatedBudget: 50_000,
+      fundLeft: 30_000,
+    });
+    expect(dataset.summary).toEqual([
+      { label: "Unclaimed Scholars", value: 3 },
+      { label: "Allocated Budget", value: 50_000 },
+      { label: "Total Unclaimed Amount", value: 17_000 },
+      { label: "Fund Left", value: 30_000 },
+    ]);
+    expect(dataset.rows).toHaveLength(3);
+    expect(dataset.rows.map(({ name }) => name)).toEqual([
+      "BAUTISTA, BEA",
+      "CRUZ, CAROL",
+      "YAP, ANA",
+    ]);
+    expect(dataset.rows.map(({ total }) => total)).toEqual([5_000, 7_000, 5_000]);
+    expect(dataset.grandTotalRow?.total).toBe(17_000);
+    expect(mocks.accountingPayoutCount).toHaveBeenCalledTimes(1);
+    expect(mocks.accountingPayoutAggregate).toHaveBeenCalledTimes(1);
   });
 });

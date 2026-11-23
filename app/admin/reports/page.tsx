@@ -1,26 +1,28 @@
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth";
-import { getRecentSemesters } from "@/lib/semester";
+import { getAccountingTermOptions } from "@/lib/accounting-term";
+import { prisma } from "@/lib/prisma";
 import ReportsDashboard, { type ReportSection } from "./ReportsDashboard";
 
 export default async function AdminReportsPage() {
   await requireRole([Role.SK_OFFICIAL, Role.SUPER_ADMIN]);
 
-  const semesters = getRecentSemesters();
-  const currentSemester = semesters[0]?.name;
+  const schedules = await prisma.academicTermSchedule.findMany({
+    orderBy: { opensAt: "desc" },
+    select: { semester: true, opensAt: true, closesAt: true },
+  });
+  const semesters = getAccountingTermOptions(schedules);
+  const currentSemester = semesters.find((semester) => semester.isCurrent)?.name ?? semesters[0]?.name ?? "";
   const semesterOptions = semesters.map(({ name, label }) => ({ value: name, label }));
-  const financialExportParams = new URLSearchParams({
-    semester: currentSemester,
-  });
-  const receivedPayoutParams = new URLSearchParams({
-    semester: currentSemester,
-  });
+  const currentSemesterParams = currentSemester
+    ? new URLSearchParams({ semester: currentSemester })
+    : new URLSearchParams();
+  const financialExportParams = new URLSearchParams(currentSemesterParams);
+  const receivedPayoutParams = new URLSearchParams(currentSemesterParams);
   const pendingDocumentsParams = new URLSearchParams({
     semester: currentSemester,
   });
-  const unclaimedPayoutParams = new URLSearchParams({
-    semester: currentSemester,
-  });
+  const unclaimedPayoutParams = new URLSearchParams(currentSemesterParams);
   const inSchoolParams = new URLSearchParams({
     filter: "all_approved",
     classification: "In school Youth",
@@ -152,8 +154,8 @@ export default async function AdminReportsPage() {
           semesterOptions,
         },
         {
-          title: "Cash Disbursement Payout Receipts",
-          description: "Current-semester payouts recorded as received/disbursed.",
+          title: "Disbursed SKEAP Payouts",
+          description: "Scholar payouts with a recorded disbursement date for the selected semester.",
           href: `/api/admin/reports/export?type=cash_disbursement_receipts&${receivedPayoutParams.toString()}`,
           reportKey: "cash_disbursement_receipts",
           icon: "file-check",
@@ -161,12 +163,13 @@ export default async function AdminReportsPage() {
           semesterOptions,
         },
         {
-          title: "Unclaimed SKEAP Allowances",
-          description: "Approved scholars who have not yet claimed their physical cash payout.",
+          title: "Unclaimed SKEAP Payouts",
+          description: "Approved scholars with a pending or unclaimed payout for the selected semester.",
           href: `/api/admin/reports/export?type=unclaimed_allowances&${unclaimedPayoutParams.toString()}`,
           reportKey: "unclaimed_allowances",
           icon: "banknote",
-          reportType: "STATIC",
+          reportType: "SKEAP_FINANCIAL",
+          semesterOptions,
         },
       ],
     },
