@@ -49,6 +49,7 @@ export default async function AdminGranteeDetailPage({ params }: Props) {
         dateEnrolled: true,
         dateRemoved: true,
         graduatedAt: true,
+        exitClearanceStatus: true,
         exitClearanceUrl: true,
         ...(hasExitClearanceFileNameColumn ? { exitClearanceFileName: true } : {}),
         ...(hasExitClearanceSubmittedAtColumn ? { exitClearanceSubmittedAt: true } : {}),
@@ -271,6 +272,7 @@ export default async function AdminGranteeDetailPage({ params }: Props) {
           dateEnrolled: grantee.dateEnrolled.toISOString(),
           dateRemoved: grantee.dateRemoved?.toISOString() ?? null,
           graduatedAt: grantee.graduatedAt?.toISOString() ?? null,
+          exitClearanceStatus: grantee.exitClearanceStatus ?? null,
           exitClearanceUrl: grantee.exitClearanceUrl,
           exitClearanceFileName:
             "exitClearanceFileName" in grantee ? grantee.exitClearanceFileName : null,

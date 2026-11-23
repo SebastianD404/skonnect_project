@@ -167,7 +167,7 @@ export default function KnowledgeBaseAudit({
         </div>
       </div>
 
-      <div className="mb-6 flex flex-wrap items-center gap-8 border-b border-slate-100 pb-4">
+      <div className="mb-6 flex flex-wrap items-center gap-8 border-b border-slate-100 pb-4 lg:flex-nowrap">
         <div className="flex items-center gap-3">
           <label
             htmlFor="knowledge-base-category"

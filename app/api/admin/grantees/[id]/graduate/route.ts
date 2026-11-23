@@ -7,6 +7,7 @@ import { createGmailTransporter, sendTransactionalEmail } from "@/lib/broadcast-
 import { getRetentionExpiryDate } from "@/lib/grantee-retention";
 import { downgradeInactiveGranteeRole } from "@/lib/grantee-role";
 import { refreshInactiveGranteesView } from "@/lib/grantee-archive-view";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { refreshSkeapApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 import { getGranteeGraduationHolds } from "@/lib/grantee-graduation-holds";
 import { GRADE_REPORT_MIME_TYPES, hasGradeReportSignature } from "@/lib/ocr/grade-report-file";
@@ -455,6 +456,7 @@ export async function POST(
       await Promise.all([
         refreshInactiveGranteesView(),
         refreshSkeapApplicationsAdminView(),
+        refreshActiveGranteesMV(),
       ]);
     } catch (refreshError) {
       console.error("Grantee was graduated, but an admin materialized view could not be refreshed:", refreshError);

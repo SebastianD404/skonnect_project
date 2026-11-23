@@ -25,7 +25,7 @@ export default function AcademicJourneyHoverCard({
 }: {
   id: string;
   fullName: string;
-  anchor: HTMLTableRowElement | null;
+  anchor: HTMLTableCellElement | null;
   nodes: JourneyStepperNode[];
   validatedCount: number;
   configured: boolean;

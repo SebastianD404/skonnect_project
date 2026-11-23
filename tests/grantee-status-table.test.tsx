@@ -85,9 +85,9 @@ describe("GranteeStatusTable", () => {
     expect(screen.getAllByText("Mira Santos")).toHaveLength(2);
   });
 
-  it("forwards search input changes and shows skeletons while results are pending", () => {
+  it("forwards search changes while keeping the previous rows visible during navigation", () => {
     const onQueryChange = vi.fn();
-    renderTable({ isLoading: true, query: "Mira", onQueryChange });
+    const { container } = renderTable({ isLoading: true, query: "Mira", onQueryChange });
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search all active grantees" }), {
       target: { value: "09171234567" },
@@ -95,7 +95,8 @@ describe("GranteeStatusTable", () => {
 
     expect(onQueryChange).toHaveBeenCalledWith("09171234567");
     expect(screen.getByRole("status")).toHaveTextContent("Searching active grantees");
-    expect(screen.queryByText("Mira Santos")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Mira Santos")).toHaveLength(2);
+    expect(container.querySelectorAll(".opacity-60")).toHaveLength(2);
   });
 
   it("shows a clear-search control for a query and forwards the clear action", () => {
@@ -114,7 +115,7 @@ describe("GranteeStatusTable", () => {
     expect(screen.queryByTitle(/Y\d+ S\d+/)).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Academic Journey" })).not.toBeInTheDocument();
 
-    fireEvent.mouseEnter(container.querySelector("table tbody tr")!);
+    fireEvent.mouseEnter(container.querySelector("table tbody tr td:first-child")!);
 
     expect(screen.getByText("Academic journey not configured")).toHaveClass(
       "text-xs",
@@ -173,7 +174,7 @@ describe("GranteeStatusTable", () => {
       },
     });
 
-    fireEvent.mouseEnter(container.querySelector("table tbody tr")!);
+    fireEvent.mouseEnter(container.querySelector("table tbody tr td:first-child")!);
 
     expect(screen.getByText("3/4")).toBeInTheDocument();
     const currentNode = document.body.querySelectorAll(

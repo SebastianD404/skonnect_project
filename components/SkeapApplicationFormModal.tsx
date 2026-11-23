@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowUpRight, Download, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { ArrowUpRight, FileText, Image as ImageIcon, Loader2, X } from "lucide-react";
 import { getAdditionalUploadGroups, getCoreUploadGroups, getPhotoUploadGroup } from "@/lib/skeap-upload";
 import { formatSkeapPermanentAddress } from "@/lib/grantee-address";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
+import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
 
 type ApplicationFormModalProps = {
   isOpen: boolean;
@@ -59,57 +59,10 @@ export default function SkeapApplicationFormModal({
   statusBadge,
   embedded = false,
 }: ApplicationFormModalProps) {
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { isDownloading, downloadError, setDownloadError, download } =
+    useSkeapApplicationPdfDownload(downloadHref);
 
   if (!isOpen) return null;
-
-  async function handleDownload() {
-    if (!downloadHref || isDownloading) return;
-
-    setIsDownloading(true);
-    setDownloadError(null);
-    let objectUrl: string | null = null;
-
-    try {
-      const response = await fetch(downloadHref, { cache: "no-store" });
-      if (!response.ok) {
-        let message = "Failed to generate document. Please try again.";
-        try {
-          const payload = (await response.json()) as { error?: string; details?: string };
-          if (payload.details || payload.error) {
-            message = [payload.error, payload.details].filter(Boolean).join(": ");
-          }
-        } catch {
-          // Keep the friendly fallback when the error response is not JSON.
-        }
-        throw new Error(message);
-      }
-
-      const blob = await response.blob();
-      objectUrl = URL.createObjectURL(blob);
-      const downloadLink = document.createElement("a");
-      downloadLink.href = objectUrl;
-      downloadLink.download = "SKEAP Application Form.docx";
-      downloadLink.style.display = "none";
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      downloadLink.remove();
-      window.setTimeout(() => {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      }, 1000);
-    } catch (error) {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      console.error("Failed to download SKEAP application form:", error);
-      setDownloadError(
-        error instanceof Error
-          ? error.message
-          : "Failed to generate document. Please try again."
-      );
-    } finally {
-      setIsDownloading(false);
-    }
-  }
 
   function computeAverageFromGrades(rows: Array<{ subject?: string; grade?: string | number }> | undefined) {
     if (!Array.isArray(rows) || rows.length === 0) return null;
@@ -169,18 +122,19 @@ export default function SkeapApplicationFormModal({
             {downloadHref ? (
               <button
                 type="button"
-                onClick={() => void handleDownload()}
+                onClick={() => void download()}
                 disabled={isDownloading}
                 aria-busy={isDownloading}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-slate-200 disabled:cursor-wait disabled:opacity-70"
-                title="Download compiled application form"
-                aria-label="Download compiled application form"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:cursor-wait disabled:opacity-70"
+                title="Download Application (PDF)"
+                aria-label="Download Application (PDF)"
               >
                 {isDownloading ? (
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Download className="h-5 w-5" aria-hidden="true" />
+                  <FileText className="h-4 w-4" aria-hidden="true" />
                 )}
+                {isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}
               </button>
             ) : null}
             {!embedded ? (

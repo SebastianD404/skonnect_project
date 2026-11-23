@@ -11,6 +11,7 @@ import { getSkeapCapacitySnapshot, lockSkeapCapacity } from "@/lib/skeap-capacit
 import { GRANTEE_PLACEHOLDER_SCHOOL, GRANTEE_PLACEHOLDER_YEAR_LEVEL } from "@/lib/grantee-profile";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { refreshSkeapApplicationsAdminView } from "@/lib/application-admin-view-refresh";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { getEmailAppBaseUrl } from "@/lib/app-url";
 import {
   createSkeapGranteeApprovalNotification,
@@ -696,6 +697,18 @@ export async function PATCH(
           resultingStatus: "PRE_QUALIFIED",
         },
       });
+    }
+
+    if (action === "approve" && approvalTerm) {
+      try {
+        await refreshActiveGranteesMV();
+      } catch (error) {
+        console.error("SKEAP application was approved, but the active grantee view could not be refreshed:", error);
+        return NextResponse.json(
+          { error: "SKEAP application was approved, but the active grantee list could not be refreshed." },
+          { status: 503 },
+        );
+      }
     }
 
     await refreshSkeapApplicationsAdminView();

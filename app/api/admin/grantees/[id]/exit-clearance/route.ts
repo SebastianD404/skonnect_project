@@ -16,6 +16,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { hasGranteeColumn, prisma } from "@/lib/prisma";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 
 export const dynamic = "force-dynamic";
 
@@ -229,6 +230,16 @@ export async function PATCH(
         email: grantee.user.email,
       };
     });
+
+    try {
+      await refreshActiveGranteesMV();
+    } catch (error) {
+      console.error("Exit clearance was returned, but the active grantee view could not be refreshed:", error);
+      return NextResponse.json(
+        { error: "Exit clearance was returned, but the active grantee list could not be refreshed." },
+        { status: 503 },
+      );
+    }
 
     if (returnedGrantee.email?.trim()) {
       try {

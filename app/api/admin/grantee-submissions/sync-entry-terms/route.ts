@@ -4,6 +4,7 @@ import { ensureProfile } from "@/lib/auth";
 import { writeAuditLog } from "@/lib/audit/logger";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 
 function parseTerm(value: unknown) {
   if (typeof value !== "string") return null;
@@ -154,6 +155,21 @@ export async function POST(request: Request) {
 
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    if (result.updatedCount > 0) {
+      try {
+        await refreshActiveGranteesMV();
+      } catch (error) {
+        console.error("Grantee entry terms were synchronized, but the active grantee view could not be refreshed:", error);
+        return NextResponse.json(
+          {
+            error: "Entry terms were updated, but the active grantee list could not be refreshed.",
+            updatedCount: result.updatedCount,
+          },
+          { status: 503 },
+        );
+      }
     }
 
     return NextResponse.json({

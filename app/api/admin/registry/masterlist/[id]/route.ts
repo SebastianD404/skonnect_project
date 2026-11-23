@@ -5,6 +5,7 @@ import { requireRole } from "@/lib/auth";
 import { getOfficialKkSitio } from "@/lib/address";
 import { writeAuditLog } from "@/lib/audit/logger";
 import { refreshKkProfilingApplicationsAdminView, refreshSkeapApplicationsAdminView, refreshSystemUsersAdminView } from "@/lib/application-admin-view-refresh";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { closeOpenSkeapApplicationsForKkArchive } from "@/lib/kk-archive-skeap-applications";
 import {
   KK_MEMBER_AGE_OUT_SCHOLAR_REMARK,
@@ -349,6 +350,17 @@ export async function PUT(
         })
       : null;
 
+    if (result.user?.grantee) {
+      try {
+        await refreshActiveGranteesMV();
+      } catch (error) {
+        console.error("Masterlist profile was saved, but the active grantee view could not be refreshed:", error);
+        return NextResponse.json(
+          { error: "Profile changes were saved, but the active grantee list could not be refreshed." },
+          { status: 503 },
+        );
+      }
+    }
     await Promise.all([
       refreshKkProfilingApplicationsAdminView(),
       ...(result.saved.reviewStatus === "Archived"

@@ -51,11 +51,23 @@ export async function GET(request: NextRequest) {
   if (queryGranteesLastViewed && (!granteesLastViewedFromQuery || Number.isNaN(granteesLastViewedFromQuery.getTime()))) {
     return NextResponse.json({ error: "Invalid Grantees viewed timestamp." }, { status: 400 });
   }
+  const queryGraduatedGranteesLastViewed = new URL(request.url).searchParams.get("graduatedGranteesLastViewed");
+  const graduatedGranteesLastViewedFromQuery = queryGraduatedGranteesLastViewed
+    ? new Date(queryGraduatedGranteesLastViewed)
+    : null;
+  if (
+    queryGraduatedGranteesLastViewed &&
+    (!graduatedGranteesLastViewedFromQuery ||
+      Number.isNaN(graduatedGranteesLastViewedFromQuery.getTime()))
+  ) {
+    return NextResponse.json({ error: "Invalid Graduated Scholars viewed timestamp." }, { status: 400 });
+  }
   let inquiryLastViewed: Date | null;
   let skeapLastViewed: Date | null;
   let submissionsLastViewed: Date | null;
   let kkProfilingLastViewed: Date | null;
   let granteesLastViewed: Date | null;
+  let graduatedGranteesLastViewed: Date | null;
   let membersLastViewed: Date | null;
   try {
     inquiryLastViewed = getViewedAt(request, "admin-inquiries-last-viewed");
@@ -65,6 +77,9 @@ export async function GET(request: NextRequest) {
     granteesLastViewed =
       getViewedAt(request, "admin-grantees-last-viewed") ??
       granteesLastViewedFromQuery;
+    graduatedGranteesLastViewed =
+      getViewedAt(request, "admin-graduated-grantees-last-viewed") ??
+      graduatedGranteesLastViewedFromQuery;
     membersLastViewed = getViewedAt(request, "admin-members-last-viewed");
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid viewed timestamp.";
@@ -114,6 +129,14 @@ export async function GET(request: NextRequest) {
             : { gte: startOfToday },
         },
       }),
+      prisma.grantee.count({
+        where: {
+          status: GranteeStatus.GRADUATED,
+          graduatedAt: graduatedGranteesLastViewed
+            ? { gt: graduatedGranteesLastViewed }
+            : { gte: startOfToday },
+        },
+      }),
       getProfilingRegistrationCountByStatusSince("Approved", membersLastViewed ?? startOfToday),
       prisma.grantee.count({
         where: {
@@ -138,6 +161,7 @@ export async function GET(request: NextRequest) {
       pendingProfilingRegistrationCount,
       resubmittedProfilingRegistrationCount,
       newGranteeCount,
+      graduatedGranteeCount,
       approvedMemberCount,
       exitClearanceCount,
     ] = countResults;
@@ -153,6 +177,7 @@ export async function GET(request: NextRequest) {
           pendingProfilingRegistrationCount,
           resubmittedProfilingRegistrationCount,
           newGranteeCount,
+          graduatedGranteeCount,
           approvedMemberCount,
           exitClearanceCount,
         },

@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { refreshSystemUsersAdminView } from "@/lib/application-admin-view-refresh";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { createClient } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/auth";
 import { getEmailAppBaseUrl } from "@/lib/app-url";
@@ -227,6 +228,14 @@ export async function updateProfileName(
   }
 
   await refreshSystemUsersAdminView();
+  if (profile.role === "GRANTEE") {
+    try {
+      await refreshActiveGranteesMV();
+    } catch (error) {
+      console.error("Profile was updated, but the active grantee view could not be refreshed:", error);
+      return { error: "Your profile was updated, but the active grantee list could not be refreshed." };
+    }
+  }
 
   // Cookie refresh is best-effort: the profile and credentials are already saved.
   // The next request will re-authenticate from the updated Supabase user record.

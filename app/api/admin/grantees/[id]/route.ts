@@ -12,6 +12,7 @@ import { ensureProfile } from "@/lib/auth";
 import { writeAuditLog } from "@/lib/audit/logger";
 import { downgradeInactiveGranteeRole } from "@/lib/grantee-role";
 import { refreshInactiveGranteesView } from "@/lib/grantee-archive-view";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { refreshSkeapApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 import { getSkeapCapacitySnapshot, lockSkeapCapacity } from "@/lib/skeap-capacity";
 import { reindexSkeapWaitlist } from "@/lib/skeap-waitlist";
@@ -525,6 +526,17 @@ export async function PATCH(
     });
   }
 
+  let activeGranteesRefreshStatus: "REFRESHED" | "FAILED" = "REFRESHED";
+  try {
+    await refreshActiveGranteesMV();
+  } catch (error) {
+    activeGranteesRefreshStatus = "FAILED";
+    console.error("SKEAP grantee status saved but active grantee view refresh failed", {
+      granteeId: id,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+
   const errors: string[] = [];
   if (notificationStatus === "FAILED") {
     errors.push(
@@ -538,12 +550,16 @@ export async function PATCH(
   if (archiveRefreshStatus === "FAILED") {
     errors.push("The revocation was saved, but the archive report could not be refreshed. Retry to refresh it.");
   }
+  if (activeGranteesRefreshStatus === "FAILED") {
+    errors.push("The grantee status was saved, but the active grantee list could not be refreshed.");
+  }
   const responseBody = {
     success: errors.length === 0,
     revocationStatus: updated.grantee.status,
     notificationStatus,
     notificationErrorCode,
     archiveRefreshStatus,
+    activeGranteesRefreshStatus,
     grantee: {
       id: updated.grantee.id,
       userId: updated.grantee.userId,
@@ -562,7 +578,7 @@ export async function PATCH(
       ? 502
       : notificationStatus === "PENDING" || notificationStatus === "SENDING"
         ? 202
-        : archiveRefreshStatus === "FAILED"
+        : archiveRefreshStatus === "FAILED" || activeGranteesRefreshStatus === "FAILED"
           ? 503
         : 200;
   return NextResponse.json(responseBody, { status: responseStatus });
@@ -660,11 +676,14 @@ export async function DELETE(
     revalidatePath("/programs/skeap");
 
     try {
-      await refreshInactiveGranteesView();
+      await Promise.all([
+        refreshInactiveGranteesView(),
+        refreshActiveGranteesMV(),
+      ]);
     } catch (error) {
-      console.error("Grantee was deleted, but the archive view could not be refreshed:", error);
+      console.error("Grantee was deleted, but an admin grantee view could not be refreshed:", error);
       return NextResponse.json(
-        { error: "Grantee record was deleted, but the archive report could not be refreshed." },
+        { error: "Grantee record was deleted, but an admin grantee report could not be refreshed." },
         { status: 503 }
       );
     }

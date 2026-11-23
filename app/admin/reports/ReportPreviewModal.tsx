@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  BarChart2,
   BarChart3,
+  GraduationCap,
   Download,
   FileSpreadsheet,
-  GraduationCap,
   LoaderCircle,
+  UserMinus,
+  Users,
   UsersRound,
   X,
 } from "lucide-react";
@@ -231,12 +234,17 @@ export default function ReportPreviewModal({
   const HeaderIcon = report.reportKey === "demographic_distribution"
     ? BarChart3
     : FileSpreadsheet;
-  const summaryIcons = [UsersRound, GraduationCap, BarChart3] as const;
-  const summaryAccents = [
-    "border-t-[#0F2A43]",
-    "border-t-teal-500",
-    "border-t-sky-500",
-  ] as const;
+  const isFullCensus = report.reportKey === "full_kk_census";
+  const summaryIcons = isFullCensus
+    ? [Users, GraduationCap, UserMinus, BarChart2] as const
+    : [UsersRound, GraduationCap, BarChart3] as const;
+  const summaryAccents = isFullCensus
+    ? ["border-t-[#0F2A43]", "border-t-emerald-500", "border-t-amber-500", "border-t-sky-500"] as const
+    : ["border-t-[#0F2A43]", "border-t-teal-500", "border-t-sky-500"] as const;
+  const summaryIconColors = isFullCensus
+    ? ["text-[#0F2A43]", "text-emerald-600", "text-amber-600", "text-sky-600"] as const
+    : ["text-slate-400", "text-slate-400", "text-slate-400"] as const;
+  const summaryCardCount = isFullCensus ? 4 : 3;
 
   return (
     <div
@@ -298,19 +306,19 @@ export default function ReportPreviewModal({
           </div>
         </header>
 
-        <div className="grid shrink-0 grid-cols-1 gap-3 border-b border-slate-100 px-6 py-4 sm:grid-cols-3">
+        <div className="grid shrink-0 grid-cols-1 gap-3.5 border-b border-slate-100 px-6 py-4 sm:grid-cols-2 lg:grid-cols-4">
           {preview?.summary.map((metric, index) => {
             const SummaryIcon = summaryIcons[index % summaryIcons.length];
             return (
               <div
                 key={metric.label}
-                className={`min-w-0 rounded-xl border border-slate-200/80 border-t-2 bg-gradient-to-b from-white to-slate-50/60 p-4 shadow-xs ${summaryAccents[index % summaryAccents.length]}`}
+                className={`h-[82px] min-w-0 rounded-xl border border-slate-200/80 border-t-2 bg-gradient-to-b from-white to-slate-50/60 p-4 shadow-xs ${summaryAccents[index % summaryAccents.length]}`}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <p className="truncate text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                  <p className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     {metric.label}
                   </p>
-                  <SummaryIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+                  <SummaryIcon aria-hidden="true" className={`h-4 w-4 shrink-0 ${summaryIconColors[index % summaryIconColors.length]}`} />
                 </div>
                 <p className="mt-2 truncate text-xl font-bold tabular-nums text-slate-900">
                   {metric.value.toLocaleString("en-PH")}
@@ -319,7 +327,7 @@ export default function ReportPreviewModal({
             );
           })}
           {isLoading
-            ? Array.from({ length: 3 }, (_, index) => (
+            ? Array.from({ length: summaryCardCount }, (_, index) => (
                 <div key={index} className="h-[82px] animate-pulse rounded-xl border border-slate-100 bg-slate-100/70" />
               ))
             : null}

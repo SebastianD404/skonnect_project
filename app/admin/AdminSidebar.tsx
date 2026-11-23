@@ -73,17 +73,20 @@ interface SidebarCounts {
   pendingProfilingRegistrationCount: number;
   resubmittedProfilingRegistrationCount: number;
   newGranteeCount: number;
+  graduatedGranteeCount: number;
   approvedMemberCount: number;
   exitClearanceCount: number;
 }
 
 const GRANTEES_LAST_VIEWED_KEY = "admin-grantees-last-viewed";
+const GRADUATED_GRANTEES_LAST_VIEWED_KEY = "admin-graduated-grantees-last-viewed";
 const BADGE_SECTIONS = [
   { href: "/admin/inquiries", countKey: "openInquiryCount", cookie: "admin-inquiries-last-viewed" },
   { href: "/admin/skeap-applications", countKey: "skeapApplicationCount", cookie: "admin-skeap-applications-last-viewed" },
   { href: "/admin/grantee-submissions", countKey: "pendingDocumentCount", cookie: "admin-submissions-last-viewed" },
   { href: "/admin/kk-profiling", countKey: "profilingRegistrationCount", cookie: "admin-kk-profiling-last-viewed" },
   { href: "/admin/grantees", countKey: "newGranteeCount", cookie: "admin-grantees-last-viewed" },
+  { href: "/admin/grantees/records", countKey: "graduatedGranteeCount", cookie: "admin-graduated-grantees-last-viewed" },
   { href: "/admin/registry/masterlist", countKey: "approvedMemberCount", cookie: "admin-members-last-viewed" },
 ] as const;
 
@@ -132,6 +135,7 @@ export default function AdminSidebar({
     pendingProfilingRegistrationCount: 0,
     resubmittedProfilingRegistrationCount: 0,
     newGranteeCount: newGranteesToday,
+    graduatedGranteeCount: 0,
     approvedMemberCount,
     exitClearanceCount,
   });
@@ -149,6 +153,8 @@ export default function AdminSidebar({
     document.cookie = `${section.cookie}=${encodeURIComponent(viewedAt)}; Path=/; Max-Age=31536000; SameSite=Lax`;
     if (section.countKey === "newGranteeCount") {
       window.localStorage.setItem(GRANTEES_LAST_VIEWED_KEY, viewedAt);
+    } else if (section.countKey === "graduatedGranteeCount") {
+      window.localStorage.setItem(GRADUATED_GRANTEES_LAST_VIEWED_KEY, viewedAt);
     }
     return section;
   }, []);
@@ -175,8 +181,14 @@ export default function AdminSidebar({
 
       try {
         const granteesLastViewed = window.localStorage.getItem(GRANTEES_LAST_VIEWED_KEY);
+        const graduatedGranteesLastViewed = window.localStorage.getItem(
+          GRADUATED_GRANTEES_LAST_VIEWED_KEY,
+        );
         const queryParams = new URLSearchParams();
         if (granteesLastViewed) queryParams.set("granteesLastViewed", granteesLastViewed);
+        if (graduatedGranteesLastViewed) {
+          queryParams.set("graduatedGranteesLastViewed", graduatedGranteesLastViewed);
+        }
         const query = queryParams.size ? `?${queryParams.toString()}` : "";
         const response = await fetch(`/api/admin/sidebar-counts${query}`, {
           cache: "no-store",
@@ -218,6 +230,7 @@ export default function AdminSidebar({
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("admin-inquiries-updated", handleFocus);
     window.addEventListener("admin-submissions-updated", handleFocus);
+    window.addEventListener("admin-graduates-updated", handleFocus);
     const handleKKProfilingViewed = () => markSectionViewed("/admin/kk-profiling");
     window.addEventListener("admin-kk-profiling-viewed", handleKKProfilingViewed);
     void refreshCounts();
@@ -231,6 +244,7 @@ export default function AdminSidebar({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("admin-inquiries-updated", handleFocus);
       window.removeEventListener("admin-submissions-updated", handleFocus);
+      window.removeEventListener("admin-graduates-updated", handleFocus);
       window.removeEventListener("admin-kk-profiling-viewed", handleKKProfilingViewed);
     };
   }, [markSectionViewed, pathname, router, setSectionViewedTimestamp]);
@@ -304,7 +318,7 @@ export default function AdminSidebar({
         { label: "Non-Compliant", href: "/admin/skeap/non-compliant", icon: AlertTriangle },
         { label: "Revoked Grantees", href: "/admin/skeap/revoked", icon: UserX },
         { label: "Exit Clearances", href: "/admin/exit-clearances", icon: FileCheck, badge: liveCounts.exitClearanceCount },
-        { label: "Graduated Scholars", href: "/admin/grantees/records", icon: History },
+        { label: "Graduated Scholars", href: "/admin/grantees/records", icon: History, badge: liveCounts.graduatedGranteeCount },
       ],
     },
     {
@@ -406,6 +420,8 @@ export default function AdminSidebar({
                       aria-label={
                         item.href === "/admin/kk-profiling"
                           ? `${badgeCount} profiling applications need review`
+                          : item.href === "/admin/grantees/records"
+                            ? `${badgeCount} new graduated scholars`
                           : undefined
                       }
                     >
@@ -457,6 +473,7 @@ export default function AdminSidebar({
                       </span>
                       {item.badge && item.badge > 0 &&
                       !(item.href === "/admin/grantees" && pathname.startsWith("/admin/grantees")) &&
+                      !(item.href === "/admin/grantees/records" && pathname.startsWith("/admin/grantees/records")) &&
                       !(item.href === "/admin/kk-profiling" && pathname.startsWith("/admin/kk-profiling")) ? (
                         <span
                           className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] font-medium leading-none tabular-nums transition-colors duration-150 ${
@@ -465,6 +482,8 @@ export default function AdminSidebar({
                           aria-label={
                             item.href === "/admin/kk-profiling"
                               ? `${item.badge} profiling applications need review`
+                              : item.href === "/admin/grantees/records"
+                                ? `${item.badge} new graduated scholars`
                               : undefined
                           }
                         >

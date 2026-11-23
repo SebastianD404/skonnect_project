@@ -26,8 +26,22 @@ export default function ExitClearancesPageClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedGrantee, setSelectedGrantee] = useState<ExitClearanceRow | null>(null);
+  const [isWalkInPickerOpen, setIsWalkInPickerOpen] = useState(false);
+  const [walkInSearchQuery, setWalkInSearchQuery] = useState("");
   const hasOnlineSubmission = (grantee: ExitClearanceRow) =>
     grantee.exitClearanceStatus === "SUBMITTED" || Boolean(grantee.exitClearanceUrl);
+  const walkInCandidates = grantees.filter(
+    (grantee) => !hasOnlineSubmission(grantee) && grantee.exitClearanceStatus !== "CLEARED",
+  );
+  const normalizedWalkInSearch = walkInSearchQuery.trim().toLowerCase();
+  const filteredWalkInCandidates = normalizedWalkInSearch
+    ? walkInCandidates.filter((grantee) =>
+        [grantee.fullName, grantee.email, grantee.school, grantee.yearLevel]
+          .join(" ")
+          .toLowerCase()
+          .includes(normalizedWalkInSearch),
+      )
+    : walkInCandidates;
   const onlineSubmissions = grantees
     .filter(hasOnlineSubmission)
     .sort((a, b) => {
@@ -75,6 +89,17 @@ export default function ExitClearancesPageClient({
               Review submitted school exit clearances and verify scholar graduation.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setWalkInSearchQuery("");
+              setIsWalkInPickerOpen(true);
+            }}
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2"
+          >
+            <GraduationCap className="h-4 w-4" aria-hidden="true" />
+            Record Walk-In Clearance
+          </button>
         </header>
 
         <section className="mt-4 flex h-fit flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
@@ -214,6 +239,98 @@ export default function ExitClearancesPageClient({
           </div>
         </section>
       </div>
+
+      {isWalkInPickerOpen ? (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
+          <button
+            type="button"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm"
+            aria-label="Close walk-in clearance scholar picker"
+            onClick={() => setIsWalkInPickerOpen(false)}
+          />
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="walk-in-clearance-title"
+            className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
+              <div>
+                <h2 id="walk-in-clearance-title" className="text-lg font-bold text-slate-900">
+                  Record Walk-In Clearance
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Select an active scholar to verify a physical clearance at the SK Office.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWalkInPickerOpen(false)}
+                aria-label="Close"
+                className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </header>
+            <div className="border-b border-slate-100 p-4">
+              <label htmlFor="walk-in-scholar-search" className="sr-only">
+                Search active scholars
+              </label>
+              <input
+                id="walk-in-scholar-search"
+                type="search"
+                value={walkInSearchQuery}
+                onChange={(event) => setWalkInSearchQuery(event.target.value)}
+                placeholder="Search name, email, or school..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+              />
+            </div>
+            <div className="min-h-24 flex-1 overflow-y-auto p-2">
+              {filteredWalkInCandidates.length ? (
+                <ul className="space-y-1">
+                  {filteredWalkInCandidates.map((grantee) => (
+                    <li key={grantee.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedGrantee(grantee);
+                          setIsWalkInPickerOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-cyan-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-slate-900">
+                            {grantee.fullName}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-slate-500">
+                            {grantee.school} · {grantee.yearLevel}
+                          </span>
+                        </span>
+                        <GraduationCap className="h-4 w-4 shrink-0 text-cyan-700" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-4 py-8 text-center text-sm text-slate-500">
+                  {walkInCandidates.length
+                    ? "No active scholars match your search."
+                    : "No active scholars are available for walk-in clearance recording."}
+                </p>
+              )}
+            </div>
+            <footer className="flex justify-end border-t border-slate-100 p-4">
+              <button
+                type="button"
+                onClick={() => setIsWalkInPickerOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
 
       {selectedGrantee ? (
         <GraduationAction

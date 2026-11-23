@@ -26,10 +26,6 @@ export default async function ExitClearancesPage() {
   const records = await prisma.grantee.findMany({
     where: {
       status: { in: [GranteeStatus.ACTIVE, GranteeStatus.PROBATIONARY] },
-      OR: [
-        { exitClearanceStatus: "SUBMITTED" },
-        { exitClearanceUrl: { not: null } },
-      ],
     },
     orderBy: [
       ...(hasSubmittedAtColumn ? [{ exitClearanceSubmittedAt: "desc" as const }] : []),

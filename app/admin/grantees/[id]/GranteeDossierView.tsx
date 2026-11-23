@@ -1,12 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowUpRight, Download, FileText, Image as ImageIcon } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, FileCheck2, FileText, Image as ImageIcon, Loader2 } from "lucide-react";
 import { formatPermanentAddress } from "@/lib/grantee-address";
 import { getAdditionalUploadGroups, getCoreUploadGroups, getPhotoUploadGroup } from "@/lib/skeap-upload";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { Avatar } from "@/components/ui/Avatar";
-import GraduationAction from "./GraduationAction";
+import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
 
 export type SerializableSkeapApplicationFormPayload = {
   currentCourse?: string;
@@ -50,6 +51,7 @@ type DossierGrantee = {
   dateEnrolled: string;
   dateRemoved: string | null;
   graduatedAt: string | null;
+  exitClearanceStatus: string | null;
   exitClearanceUrl: string | null;
   exitClearanceFileName: string | null;
   exitClearanceSubmittedAt: string | null;
@@ -70,6 +72,8 @@ export default function GranteeDossierView({
   application: SerializableSkeapApplicationFormPayload | null;
   downloadHref?: string;
 }) {
+  const { isDownloading, downloadError, setDownloadError, download } =
+    useSkeapApplicationPdfDownload(downloadHref);
   const applicationPhotoUrl = getPhotoUploadGroup(application?.uploadedFiles)?.url || application?.photoFileUrl;
   const profileAvatarUrl = grantee.avatarUrl && /^https?:\/\//i.test(grantee.avatarUrl) ? grantee.avatarUrl : null;
   const photoUrl = applicationPhotoUrl || profileAvatarUrl;
@@ -97,30 +101,48 @@ export default function GranteeDossierView({
         </div>
         <div className="flex w-full shrink-0 items-center justify-end gap-2 border-t border-slate-100 pt-3 sm:w-auto sm:border-t-0 sm:pt-0">
           {downloadHref ? (
-            <a
-              href={downloadHref}
-              target="_blank"
-              rel="noreferrer noopener"
-              title="Download application"
-              aria-label="Download application"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 p-2 text-slate-500 transition-colors hover:bg-cyan-50 hover:text-cyan-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 sm:h-10 sm:w-auto sm:gap-2 sm:px-3"
+            <button
+              type="button"
+              onClick={() => void download()}
+              disabled={isDownloading}
+              aria-busy={isDownloading}
+              title="Download Application (PDF)"
+              aria-label="Download Application (PDF)"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-cyan-800 px-3 text-white shadow-sm transition-colors hover:bg-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
             >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden text-xs font-semibold sm:inline">Download application</span>
-            </a>
+              {isDownloading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-cyan-100" aria-hidden="true" />
+              ) : (
+                <FileText className="h-4 w-4 text-cyan-100" aria-hidden="true" />
+              )}
+              <span className="text-xs font-semibold">
+                {isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}
+              </span>
+            </button>
           ) : null}
-          {grantee.status === "ACTIVE" || grantee.status === "PROBATIONARY" ? (
-            <GraduationAction
-              granteeId={grantee.id}
-              granteeName={grantee.fullName}
-              exitClearanceUrl={grantee.exitClearanceUrl}
-              exitClearanceFileName={grantee.exitClearanceFileName}
-              exitClearanceSubmittedAt={grantee.exitClearanceSubmittedAt}
-            />
+          {grantee.exitClearanceStatus === "SUBMITTED" || grantee.exitClearanceUrl ? (
+            <Link
+              href="/admin/exit-clearances"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-800"
+            >
+              <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+              Review Exit Clearance
+            </Link>
           ) : null}
         </div>
       </header>
-
+      {downloadError ? (
+        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {downloadError}
+          <button
+            type="button"
+            onClick={() => setDownloadError(null)}
+            className="ml-2 font-semibold underline"
+          >
+            Dismiss
+          </button>
+        </p>
+      ) : null}
       <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
         <SectionHeading title="Academic & enrollment summary" />
         <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-3">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { createClient } from "@/lib/supabase/server";
 import {
   getAcademicJourneyTermsForBounds,
@@ -84,6 +85,15 @@ export async function PATCH(request: NextRequest) {
       journeyEndSemester: true,
     },
   });
+  try {
+    await refreshActiveGranteesMV();
+  } catch (error) {
+    console.error("Academic journey was updated, but the active grantee view could not be refreshed:", error);
+    return NextResponse.json(
+      { error: "Academic journey was updated, but the active grantee list could not be refreshed." },
+      { status: 503 },
+    );
+  }
 
   return NextResponse.json({
     journeyStart: journey.journeyStart,

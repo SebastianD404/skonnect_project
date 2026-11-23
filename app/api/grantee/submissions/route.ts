@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { Prisma, SubmissionOcrStatus, SubmissionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { createClient } from "@/lib/supabase/server";
 import { isGranteeProfileComplete } from "@/lib/grantee-profile";
 import { processSubmissionGradeReportOcr } from "@/lib/ocr/process-submission";
@@ -351,6 +352,16 @@ export async function POST(request: NextRequest) {
             },
           });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    try {
+      await refreshActiveGranteesMV();
+    } catch (error) {
+      console.error("Academic submission was saved, but the active grantee view could not be refreshed:", error);
+      return NextResponse.json(
+        { error: "Submission was saved, but the active grantee list could not be refreshed." },
+        { status: 503 },
+      );
+    }
 
     after(async () => {
       await processSubmissionGradeReportOcr(submission.id, { manualReviewRequired: forceSubmit });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Archive, Eye, GraduationCap, Loader2, Search, X } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { AcademicJourneyNode } from "@/lib/academic-journey";
@@ -61,60 +61,6 @@ const STATUS_CLASSES: Record<GranteeTableRow["status"], string> = {
   REVOKED: "bg-rose-100 text-rose-700",
 };
 
-function SkeletonBlock({ className }: { className: string }) {
-  return <div className={`animate-pulse rounded bg-slate-200 ${className}`} aria-hidden="true" />;
-}
-
-function GranteeTableSkeletonRows() {
-  return (
-    <>
-      {Array.from({ length: 5 }, (_, rowIndex) => (
-        <tr key={rowIndex} className="h-[72px] border-b border-slate-100" aria-hidden="true">
-          <td className="px-3 py-4 sm:px-4">
-            <SkeletonBlock className="h-4 w-36 max-w-full" />
-            <SkeletonBlock className="mt-2 h-3 w-28 max-w-full" />
-          </td>
-          <td className="px-3 py-4 sm:px-4">
-            <SkeletonBlock className="h-4 w-32 max-w-full" />
-            <SkeletonBlock className="mt-2 h-3 w-20" />
-          </td>
-          <td className="px-3 py-4 sm:px-4"><SkeletonBlock className="h-6 w-20 rounded-full" /></td>
-          <td className="px-3 py-4 sm:px-4"><SkeletonBlock className="h-4 w-24" /></td>
-          <td className="px-3 py-4 sm:px-4"><SkeletonBlock className="h-4 w-20" /></td>
-          <td className="px-3 py-4 text-center sm:px-4"><SkeletonBlock className="mx-auto h-9 w-20 rounded-lg" /></td>
-        </tr>
-      ))}
-    </>
-  );
-}
-
-function GranteeMobileSkeletonCards() {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: 5 }, (_, rowIndex) => (
-        <article
-          key={rowIndex}
-          className="animate-pulse rounded-2xl border border-slate-200 bg-white p-4"
-          aria-hidden="true"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <SkeletonBlock className="h-4 w-40 max-w-full" />
-              <SkeletonBlock className="mt-2 h-3 w-32 max-w-full" />
-            </div>
-            <SkeletonBlock className="h-6 w-20 rounded-full" />
-          </div>
-          <div className="mt-4 grid grid-cols-1 gap-3">
-            <SkeletonBlock className="h-12 w-full" />
-            <SkeletonBlock className="h-12 w-full" />
-          </div>
-          <SkeletonBlock className="mt-4 h-9 w-24 rounded-lg" />
-        </article>
-      ))}
-    </div>
-  );
-}
-
 export function GranteeStatusTable({
   grantees,
   page,
@@ -155,34 +101,17 @@ export function GranteeStatusTable({
   const [pendingGranteeId, setPendingGranteeId] = useState<string | null>(null);
   const [hoveredJourney, setHoveredJourney] = useState<{
     grantee: GranteeTableRow;
-    anchor: HTMLTableRowElement;
+    anchor: HTMLTableCellElement;
   } | null>(null);
-  const journeyCloseTimer = useRef<number | null>(null);
   const [isViewingGrantee, startViewTransition] = useTransition();
   const router = useRouter();
 
-  useEffect(() => () => {
-    if (journeyCloseTimer.current !== null) {
-      window.clearTimeout(journeyCloseTimer.current);
-    }
-  }, []);
-
-  const showJourney = (grantee: GranteeTableRow, anchor: HTMLTableRowElement) => {
-    if (journeyCloseTimer.current !== null) {
-      window.clearTimeout(journeyCloseTimer.current);
-      journeyCloseTimer.current = null;
-    }
+  const showJourney = (grantee: GranteeTableRow, anchor: HTMLTableCellElement) => {
     setHoveredJourney({ grantee, anchor });
   };
 
-  const scheduleJourneyClose = (anchor: HTMLTableRowElement) => {
-    if (journeyCloseTimer.current !== null) {
-      window.clearTimeout(journeyCloseTimer.current);
-    }
-    journeyCloseTimer.current = window.setTimeout(() => {
-      setHoveredJourney((current) => current?.anchor === anchor ? null : current);
-      journeyCloseTimer.current = null;
-    }, 120);
+  const hideJourney = (anchor: HTMLTableCellElement) => {
+    setHoveredJourney((current) => current?.anchor === anchor ? null : current);
   };
 
   const handleViewGrantee = (grantee: GranteeTableRow) => {
@@ -225,13 +154,13 @@ export function GranteeStatusTable({
             aria-pressed={!dueFilter && !submittedFilter}
             className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
               !dueFilter && !submittedFilter
-                ? "bg-[#0C2D48] text-white shadow-sm"
+                ? "bg-[#0F2942] text-white shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <span>All</span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                 !dueFilter && !submittedFilter
                   ? "bg-white/15 text-white"
                   : "bg-slate-200/80 text-slate-600"
@@ -246,7 +175,7 @@ export function GranteeStatusTable({
             aria-pressed={dueFilter}
             className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
               dueFilter
-                ? "bg-[#0C2D48] text-white shadow-sm"
+                ? "bg-[#0F2942] text-white shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -255,7 +184,7 @@ export function GranteeStatusTable({
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
             ) : null}
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                 dueFilter
                   ? "bg-white/15 text-white"
                   : dueCount > 0
@@ -272,13 +201,13 @@ export function GranteeStatusTable({
             aria-pressed={submittedFilter}
             className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 ${
               submittedFilter
-                ? "bg-[#0C2D48] text-white shadow-sm"
+                ? "bg-[#0F2942] text-white shadow-sm"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <span>Clearance Submitted</span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+              className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                 submittedFilter
                   ? "bg-white/15 text-white"
                   : "bg-slate-200/80 text-slate-600"
@@ -318,8 +247,8 @@ export function GranteeStatusTable({
             Searching active grantees
           </span>
         ) : null}
-        <div className="flex flex-col gap-3 p-3 md:hidden">
-          {isLoading ? <GranteeMobileSkeletonCards /> : grantees.map((grantee) => (
+        <div className={`flex flex-col gap-3 p-3 transition-opacity duration-150 md:hidden ${isLoading ? "opacity-60" : ""}`}>
+          {grantees.map((grantee) => (
             <article key={grantee.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -443,7 +372,7 @@ export function GranteeStatusTable({
         </div>
 
         <div
-          className="hidden w-full overflow-x-auto whitespace-nowrap scrollbar-thin md:block"
+          className={`hidden w-full overflow-x-auto whitespace-nowrap scrollbar-thin transition-opacity duration-150 md:block ${isLoading ? "opacity-60" : ""}`}
           style={{ touchAction: "pan-x", WebkitOverflowScrolling: "touch" }}
         >
         <table className="w-full min-w-[840px] table-fixed border-collapse text-left text-sm md:min-w-0">
@@ -458,31 +387,33 @@ export function GranteeStatusTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white text-sm" aria-busy={isLoading}>
-            {isLoading ? <GranteeTableSkeletonRows /> : grantees.map((grantee) => (
+            {grantees.map((grantee) => (
                   <tr
                     key={grantee.id}
-                    tabIndex={0}
-                    aria-label={`Academic Journey for ${grantee.fullName}`}
-                    aria-describedby={
-                      hoveredJourney?.grantee.id === grantee.id
-                        ? `academic-journey-${grantee.id}`
-                        : undefined
-                    }
-                    onMouseEnter={(event) => showJourney(grantee, event.currentTarget)}
-                    onMouseLeave={(event) => scheduleJourneyClose(event.currentTarget)}
-                    onFocus={(event) => showJourney(grantee, event.currentTarget)}
-                    onBlur={(event) => {
-                      if (
-                        event.relatedTarget instanceof Node &&
-                        event.currentTarget.contains(event.relatedTarget)
-                      ) {
-                        return;
-                      }
-                      scheduleJourneyClose(event.currentTarget);
-                    }}
-                    className="group/row h-[72px] transition-colors hover:bg-slate-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-600"
+                    className="h-[72px] transition-colors hover:bg-slate-50/70"
                   >
-                    <td className="min-w-0 px-3 py-4 sm:px-4">
+                    <td
+                      tabIndex={0}
+                      aria-label={`Academic Journey for ${grantee.fullName}`}
+                      aria-describedby={
+                        hoveredJourney?.grantee.id === grantee.id
+                          ? `academic-journey-${grantee.id}`
+                          : undefined
+                      }
+                      onMouseEnter={(event) => showJourney(grantee, event.currentTarget)}
+                      onMouseLeave={(event) => hideJourney(event.currentTarget)}
+                      onFocus={(event) => showJourney(grantee, event.currentTarget)}
+                      onBlur={(event) => {
+                        if (
+                          event.relatedTarget instanceof Node &&
+                          event.currentTarget.contains(event.relatedTarget)
+                        ) {
+                          return;
+                        }
+                        hideJourney(event.currentTarget);
+                      }}
+                      className="group/name min-w-0 cursor-default px-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-600 sm:px-4"
+                    >
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0F3D5C] text-xs font-bold text-white">
                           {grantee.fullName
@@ -493,7 +424,9 @@ export function GranteeStatusTable({
                             .join("")}
                         </div>
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-slate-900">{grantee.fullName}</div>
+                          <div className="truncate font-semibold text-slate-900 transition-colors group-hover/name:text-[#0F3D5C]">
+                            {grantee.fullName}
+                          </div>
                           <div className="truncate text-xs text-slate-500">{grantee.email}</div>
                         </div>
                       </div>
@@ -604,6 +537,22 @@ export function GranteeStatusTable({
                     </td>
                   </tr>
             ))}
+            {!isLoading && grantees.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-6 py-12 text-center text-sm text-slate-500">
+                  <p>{emptyMessage}</p>
+                  {query.trim() ? (
+                    <button
+                      type="button"
+                      onClick={onClearSearch}
+                      className="mt-2 text-xs font-medium text-teal-700 hover:underline"
+                    >
+                      Clear search
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
         {hoveredJourney ? (
@@ -615,9 +564,6 @@ export function GranteeStatusTable({
             validatedCount={hoveredJourney.grantee.validatedJourneySemesterIndexes.length}
             configured={hoveredJourney.grantee.journeyConfigured}
           />
-        ) : null}
-        {!isLoading && grantees.length === 0 ? (
-          emptyState
         ) : null}
         </div>
       </div>

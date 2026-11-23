@@ -10,6 +10,7 @@ import { GRANTEE_PLACEHOLDER_SCHOOL, GRANTEE_PLACEHOLDER_YEAR_LEVEL } from "@/li
 import { DEFAULT_SKEAP_MAX_SLOTS, getSkeapCapacitySnapshot, lockSkeapCapacity } from "@/lib/skeap-capacity";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { refreshInactiveGranteesView } from "@/lib/grantee-archive-view";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import {
   getSkeapWaitlistSnapshot,
   reindexSkeapWaitlist,
@@ -314,6 +315,16 @@ export async function POST(
     revalidatePath("/admin/grantees");
     revalidatePath("/admin/skeap-waitlist");
     revalidatePath("/programs/skeap");
+
+    try {
+      await refreshActiveGranteesMV();
+    } catch (error) {
+      console.error("SKEAP promotion completed, but the active grantee view could not be refreshed:", error);
+      return NextResponse.json(
+        { error: "SKEAP promotion completed, but the active grantee list could not be refreshed." },
+        { status: 503 },
+      );
+    }
 
     const { granteeStatusChanged, applicantEmail, entryTerm, ...promotedApplication } = promoted;
     const waitlistSnapshot = await getSkeapWaitlistSnapshot();

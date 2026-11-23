@@ -5,6 +5,7 @@ import { writeAuditLog } from "@/lib/audit/logger";
 import { hasGranteeColumn, prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { refreshInactiveGranteesView } from "@/lib/grantee-archive-view";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { downgradeInactiveGranteeRole } from "@/lib/grantee-role";
 import {
   getSkeapRevocationReasonLabel,
@@ -39,6 +40,14 @@ type ReviewBody = {
   proofType?: string;
 };
 
+async function refreshActiveGranteesView() {
+  try {
+    await refreshActiveGranteesMV();
+  } catch (error) {
+    console.error("Academic submission was reviewed, but the active grantee view could not be refreshed:", error);
+    throw new Error("ACTIVE_GRANTEE_VIEW_REFRESH_FAILED");
+  }
+}
 
 export async function POST(
   request: NextRequest,
@@ -234,6 +243,7 @@ export async function POST(
         return saved;
       });
 
+      await refreshActiveGranteesView();
       const notificationErrors = await notifyGranteePhysicalCtcStatus({
         stage: "requested",
         submissionId: id,
@@ -404,6 +414,7 @@ export async function POST(
         return { submission: saved, graduationCandidate };
       });
 
+      await refreshActiveGranteesView();
       const notificationErrors = await notifyGranteePhysicalCtcStatus({
         stage: "approved",
         submissionId: id,
@@ -604,7 +615,10 @@ export async function POST(
         };
       });
 
-      await refreshInactiveGranteesView();
+      await Promise.all([
+        refreshInactiveGranteesView(),
+        refreshActiveGranteesView(),
+      ]);
       await sendSkeapRevocationEmail({
         granteeId: revoked.recipient.id,
         recipient: revoked.recipient,
@@ -760,6 +774,8 @@ export async function POST(
       return saved;
     });
 
+    await refreshActiveGranteesView();
+
     if (action === "RETURN_FOR_UPDATE") {
       const notificationErrors = await sendGranteeSubmissionReviewEmail({
         stage: "returned",
@@ -778,6 +794,12 @@ export async function POST(
     return NextResponse.json({ success: true, submission: updated });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to review submission";
+    if (message === "ACTIVE_GRANTEE_VIEW_REFRESH_FAILED") {
+      return NextResponse.json(
+        { error: "Submission changes were saved, but the active grantee list could not be refreshed." },
+        { status: 503 },
+      );
+    }
     if (message === "GRADUATED_SUBMISSION_ARCHIVED") {
       return NextResponse.json({ error: "Graduated scholar submissions are locked for statutory retention." }, { status: 409 });
     }

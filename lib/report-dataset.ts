@@ -202,7 +202,11 @@ const ARCHIVED_AGE_OUT_REASONS = [
 ];
 
 function summary(totalCount: number, ...metrics: ReportSummaryMetric[]): ReportSummaryMetric[] {
-  return [{ label: "Total Records", value: totalCount }, ...metrics].slice(0, 3);
+  return [{ label: "Total Records", value: totalCount }, ...metrics].slice(0, 4);
+}
+
+function normalizeYouthClassification(value: string) {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, "");
 }
 
 function dateRange(filters: Record<string, string>) {
@@ -306,23 +310,30 @@ async function buildMemberDataset(reportKey: ReportKey, filters: Record<string, 
     ${submittedRange}
     ORDER BY registration."submittedAt" DESC
   `);
+  const inSchoolCount = rows.filter(
+    (row) => normalizeYouthClassification(row.youthClassification) === "inschoolyouth",
+  ).length;
+  const outOfSchoolCount = rows.filter((row) =>
+    ["outofschoolyouth", "osy"].includes(normalizeYouthClassification(row.youthClassification)),
+  ).length;
+  const genderMetric = {
+    label: "Male / Female",
+    value: `${rows.filter((row) => row.sex.trim().toLowerCase() === "male").length} / ${rows.filter((row) => row.sex.trim().toLowerCase() === "female").length}`,
+  };
   const classificationMetric = reportKey === "in_school_registry"
     ? { label: "In-School Youth", value: rows.length }
     : reportKey === "out_of_school_registry"
       ? { label: "Out-of-School Youth", value: rows.length }
       : reportKey === "sk_registered_voters"
         ? { label: "Registered SK Voters", value: rows.length }
-        : {
-            label: "In-School Youth",
-            value: rows.filter((row) => row.youthClassification.toLowerCase().includes("in school")).length,
-          };
-  const summaryMetrics = [
-    classificationMetric,
-    {
-      label: "Male / Female",
-      value: `${rows.filter((row) => row.sex.trim().toLowerCase() === "male").length} / ${rows.filter((row) => row.sex.trim().toLowerCase() === "female").length}`,
-    },
-  ];
+        : { label: "In-School Youth", value: inSchoolCount };
+  const summaryMetrics = reportKey === "full_kk_census"
+    ? [
+        classificationMetric,
+        { label: "Out-of-School Youth", value: outOfSchoolCount },
+        genderMetric,
+      ]
+    : [classificationMetric, genderMetric];
   return {
     title: TITLES[reportKey],
     columns: MEMBER_COLUMNS,

@@ -17,6 +17,7 @@ import {
   refreshKkProfilingApplicationsAdminView,
   refreshSkeapApplicationsAdminView,
 } from "@/lib/application-admin-view-refresh";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import {
   persistSystemBackup,
   removeScheduledBackupFiles,
@@ -1268,6 +1269,7 @@ async function restoreSnapshot(snapshot: BackupSnapshot, actorId: string) {
     await Promise.all([
       refreshSkeapApplicationsAdminView(),
       refreshKkProfilingApplicationsAdminView(),
+      refreshActiveGranteesMV(),
     ]);
   } catch (error) {
     console.error("Backup restore committed but materialized views could not be refreshed:", error);

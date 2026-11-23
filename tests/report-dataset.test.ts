@@ -42,6 +42,32 @@ describe("buildReportDataset", () => {
         submittedAt: new Date("2026-01-02T00:00:00.000Z"),
         sex: "Female",
       },
+      {
+        fullName: "Resident Three",
+        email: "three@example.com",
+        contactNumber: "555-0103",
+        age: 22,
+        youthAgeGroup: "Core Youth (18–24)",
+        youthClassification: "OUT-OF-SCHOOL YOUTH",
+        workStatus: "Unemployed",
+        registeredSKVoter: "No",
+        reviewStatus: "Approved",
+        submittedAt: new Date("2026-01-03T00:00:00.000Z"),
+        sex: "Male",
+      },
+      {
+        fullName: "Resident Four",
+        email: "four@example.com",
+        contactNumber: "555-0104",
+        age: 23,
+        youthAgeGroup: "Core Youth (18–24)",
+        youthClassification: "osy",
+        workStatus: "Unemployed",
+        registeredSKVoter: "No",
+        reviewStatus: "Approved",
+        submittedAt: new Date("2026-01-04T00:00:00.000Z"),
+        sex: "Unspecified",
+      },
     ]);
 
     const dataset = await buildReportDataset("full_kk_census", { filter: "all_approved" });
@@ -59,12 +85,13 @@ describe("buildReportDataset", () => {
       "Status",
       "Submitted Date",
     ]);
-    expect(dataset.rows).toHaveLength(2);
-    expect(dataset.totalCount).toBe(2);
+    expect(dataset.rows).toHaveLength(4);
+    expect(dataset.totalCount).toBe(4);
     expect(dataset.summary).toEqual([
-      { label: "Total Records", value: 2 },
+      { label: "Total Records", value: 4 },
       { label: "In-School Youth", value: 1 },
-      { label: "Male / Female", value: "1 / 1" },
+      { label: "Out-of-School Youth", value: 3 },
+      { label: "Male / Female", value: "2 / 1" },
     ]);
   });
 });

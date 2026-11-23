@@ -2,6 +2,7 @@ import { GranteeStatus, Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { hasGranteeColumn, prisma } from "@/lib/prisma";
+import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
 import { createClient } from "@/lib/supabase/server";
 import {
   getPrivateDocumentPath,
@@ -242,6 +243,15 @@ export async function POST(request: NextRequest) {
         });
       });
 
+      try {
+        await refreshActiveGranteesMV();
+      } catch (error) {
+        console.error("Exit clearance was submitted, but the active grantee view could not be refreshed:", error);
+        return NextResponse.json(
+          { error: "Exit clearance was submitted, but the active grantee list could not be refreshed." },
+          { status: 503 },
+        );
+      }
       revalidatePath("/admin/exit-clearances");
       revalidatePath("/admin/grantees");
       revalidatePath("/admin/grantees/records");

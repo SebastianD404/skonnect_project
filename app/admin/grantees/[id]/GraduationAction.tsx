@@ -52,14 +52,18 @@ export default function GraduationAction({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const holdRequestRef = useRef<AbortController | null>(null);
 
-  const loadSystemHolds = useCallback(async (signal?: AbortSignal) => {
+  const loadSystemHolds = useCallback(async () => {
+    holdRequestRef.current?.abort();
+    const requestController = new AbortController();
+    holdRequestRef.current = requestController;
     setIsLoadingHolds(true);
     setHoldCheckError(null);
     setSystemHolds(null);
-    const requestController = new AbortController();
-    const abortRequest = () => requestController.abort();
-    signal?.addEventListener("abort", abortRequest, { once: true });
-    const timeoutId = window.setTimeout(abortRequest, 15_000);
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      requestController.abort();
+    }, 15_000);
     try {
       const response = await fetch(`/api/admin/grantees/${granteeId}/graduate`, {
         credentials: "include",
@@ -90,9 +94,9 @@ export default function GraduationAction({
         pendingComplianceCount: payload.pendingComplianceCount,
       };
     } catch (holdError) {
-      if (!signal?.aborted) {
+      if (holdRequestRef.current === requestController) {
         setHoldCheckError(
-          requestController.signal.aborted
+          timedOut
             ? "Checking current graduation holds timed out. Try again before confirming."
             : holdError instanceof Error
             ? holdError.message
@@ -102,24 +106,22 @@ export default function GraduationAction({
       return null;
     } finally {
       window.clearTimeout(timeoutId);
-      signal?.removeEventListener("abort", abortRequest);
-      if (!signal?.aborted) setIsLoadingHolds(false);
+      if (holdRequestRef.current === requestController) {
+        holdRequestRef.current = null;
+        setIsLoadingHolds(false);
+      }
     }
   }, [granteeId]);
 
-  useEffect(() => () => holdRequestRef.current?.abort(), []);
-
   useEffect(() => {
     if (!isOpen) return;
-    const controller = new AbortController();
-    holdRequestRef.current = controller;
     const timeoutId = window.setTimeout(() => {
-      if (!controller.signal.aborted) void loadSystemHolds(controller.signal);
+      void loadSystemHolds();
     }, 0);
     return () => {
       window.clearTimeout(timeoutId);
-      controller.abort();
-      if (holdRequestRef.current === controller) holdRequestRef.current = null;
+      holdRequestRef.current?.abort();
+      holdRequestRef.current = null;
     };
   }, [isOpen, loadSystemHolds]);
 
@@ -134,6 +136,8 @@ export default function GraduationAction({
 
   function closeGraduationModal() {
     holdRequestRef.current?.abort();
+    holdRequestRef.current = null;
+    setIsLoadingHolds(false);
     setIsOpen(false);
     onClose?.();
   }
@@ -213,6 +217,7 @@ export default function GraduationAction({
           ? null
           : "Graduation was recorded, but the official email notice could not be sent.",
       );
+      window.dispatchEvent(new Event("admin-graduates-updated"));
       router.refresh();
       if (result?.emailSent === true) onClose?.();
     } catch (graduationError) {
@@ -477,14 +482,16 @@ export default function GraduationAction({
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={() => void returnForReupload()}
-                disabled={isSubmitting || !exitClearanceUrl || !remarks.trim()}
-                className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Return for Re-upload
-              </button>
+              {exitClearanceUrl ? (
+                <button
+                  type="button"
+                  onClick={() => void returnForReupload()}
+                  disabled={isSubmitting || !remarks.trim()}
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Return for Re-upload
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void confirmGraduation()}

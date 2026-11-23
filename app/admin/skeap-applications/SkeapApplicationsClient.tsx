@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CheckCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Download, Eye, FileCheck2, FileText, Loader2, RefreshCcw, RefreshCw, Search, Send, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CheckCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Eye, FileCheck2, FileText, Loader2, RefreshCcw, RefreshCw, Search, Send, X, type LucideIcon } from "lucide-react";
 import RejectApplicationModal from "./RejectApplicationModal";
 import SkeapApplicationFormModal from "@/components/SkeapApplicationFormModal";
+import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
 import AdminPaginationControls from "../AdminPaginationControls";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import {
@@ -648,57 +649,6 @@ export default function SkeapApplicationsClient({
     paginatedApplications.find((app) => app.id === selectedAppId) ?? paginatedApplications[0] ?? null;
   const effectiveSelectedAppId = selectedApplication?.id ?? "";
 
-  async function handleDownloadApplicationForm() {
-    if (!selectedApplication || isDownloading) return;
-
-    setIsDownloading(true);
-    setDownloadError(null);
-    let objectUrl: string | null = null;
-
-    try {
-      const response = await fetch(
-        `/api/applications/${encodeURIComponent(selectedApplication.id)}/download`,
-        { cache: "no-store" }
-      );
-
-      if (!response.ok) {
-        let message = "Failed to generate document. Please try again.";
-        try {
-          const payload = (await response.json()) as { error?: string; details?: string };
-          if (payload.details || payload.error) {
-            message = [payload.error, payload.details].filter(Boolean).join(": ");
-          }
-        } catch {
-          // Keep the friendly fallback when the error response is not JSON.
-        }
-        throw new Error(message);
-      }
-
-      const blob = await response.blob();
-      objectUrl = URL.createObjectURL(blob);
-      const downloadLink = document.createElement("a");
-      downloadLink.href = objectUrl;
-      downloadLink.download = "SKEAP Application Form.docx";
-      downloadLink.style.display = "none";
-      document.body.appendChild(downloadLink);
-      downloadLink.click();
-      downloadLink.remove();
-      window.setTimeout(() => {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      }, 1000);
-    } catch (error) {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      console.error("Failed to download SKEAP application form:", error);
-      setDownloadError(
-        error instanceof Error
-          ? error.message
-          : "Failed to generate document. Please try again."
-      );
-    } finally {
-      setIsDownloading(false);
-    }
-  }
-
   const selectedStatus = normalizeApplicationStatus(selectedApplication?.status ?? "");
   const isApproved = selectedStatus === "Approved";
   const isWithdrawn = selectedStatus === "Withdrawn";
@@ -870,8 +820,12 @@ export default function SkeapApplicationsClient({
   );
 
   const [showApplicationForm, setShowApplicationForm] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const { isDownloading, downloadError, setDownloadError, download } =
+    useSkeapApplicationPdfDownload(
+      selectedApplication
+        ? `/api/applications/${encodeURIComponent(selectedApplication.id)}/download`
+        : undefined
+    );
 
   const verifyUploadGroups = useMemo(
     () => uploadGroups.filter((group) => group.key !== SKEAP_UPLOAD_KEY.PHOTO),
@@ -2267,18 +2221,18 @@ export default function SkeapApplicationsClient({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleDownloadApplicationForm()}
+                          onClick={() => void download()}
                           disabled={isDownloading}
                           aria-busy={isDownloading}
-                          title="Download compiled application form"
+                          title="Download Application (PDF)"
                           className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-700 bg-cyan-700 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:border-cyan-800 hover:bg-cyan-800 disabled:cursor-wait disabled:opacity-70 sm:flex-none"
                         >
                           {isDownloading ? (
                             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                           ) : (
-                            <Download className="h-4 w-4" aria-hidden="true" />
+                            <FileText className="h-4 w-4" aria-hidden="true" />
                           )}
-                          <span>{isDownloading ? "Downloading..." : <>Download<span className="hidden sm:inline"> Form</span></>}</span>
+                          <span>{isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}</span>
                         </button>
                       </div>
                     </div>

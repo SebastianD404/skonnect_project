@@ -135,7 +135,7 @@ export default function RevokeGranteeModal({
   const actionLabel = !revocationSaved
     ? "Confirm Revocation"
     : archiveRefreshFailed && notificationStatus === "SENT"
-      ? "Retry Archive Refresh"
+      ? "Retry View Refresh"
       : notificationStatus === "FAILED"
         ? "Retry Notification"
         : "Check Notification";

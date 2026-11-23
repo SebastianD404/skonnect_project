@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAdminSearch } from "./AdminSearchContext";
 import { GranteeStatusTable, type GranteeTableRow } from "./grantees/GranteeStatusTable";
@@ -22,9 +22,7 @@ interface AdminGranteesPageClientProps {
   allCount?: number;
   query: string;
   dueCount?: number;
-  dueFilter?: boolean;
   submittedCount?: number;
-  submittedFilter?: boolean;
 }
 
 export default function AdminGranteesPageClient({
@@ -35,9 +33,7 @@ export default function AdminGranteesPageClient({
   allCount = totalCount,
   query,
   dueCount = 0,
-  dueFilter = false,
   submittedCount = 0,
-  submittedFilter = false,
 }: AdminGranteesPageClientProps) {
   const { searchQuery, setSearchQuery } = useAdminSearch();
   const pathname = usePathname();
@@ -45,6 +41,10 @@ export default function AdminGranteesPageClient({
   const searchParams = useSearchParams();
   const [isLoading, startTransition] = useTransition();
   const routeQuery = searchParams.get("q") ?? searchParams.get("search") ?? "";
+  const routeTab = searchParams.get("filter");
+  const [optimisticTab, setOptimisticTab] = useOptimistic<"all" | "due" | "submitted">(
+    routeTab === "due" || routeTab === "submitted" ? routeTab : "all",
+  );
   const graduateId = searchParams.get("graduateId");
   const [graduationCandidate, setGraduationCandidate] = useState<GranteeTableRow | null>(() => {
     const linkedId = searchParams.get("graduateId");
@@ -90,26 +90,6 @@ export default function AdminGranteesPageClient({
     });
   }, [graduateId, grantees, graduationCandidate?.id, pathname, router, searchParams, startTransition]);
 
-  const queryTokens = normalizeTokens(searchQuery);
-  const visibleGrantees = grantees.filter((grantee) => {
-    const haystack = [
-      grantee.lastName,
-      grantee.firstName,
-      grantee.middleName,
-      grantee.fullName,
-      grantee.profileFullName,
-      grantee.email,
-      grantee.school,
-      grantee.contactNumber,
-      grantee.yearLevel,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .replace(/[.,]/g, " ");
-    return queryTokens.every((token) => haystack.includes(token));
-  });
-
   const clearSearch = () => {
     setSearchQuery("");
     const params = new URLSearchParams(searchParams.toString());
@@ -129,6 +109,7 @@ export default function AdminGranteesPageClient({
     params.set("page", "1");
     const queryString = params.toString();
     startTransition(() => {
+      setOptimisticTab(filter);
       router.replace(queryString ? `${pathname}?${queryString}` : pathname, { scroll: false });
     });
   };
@@ -195,7 +176,9 @@ export default function AdminGranteesPageClient({
         const nextNotificationStatus = isRevocationNotificationStatus(data.notificationStatus)
           ? data.notificationStatus
           : "SENDING";
-        const nextArchiveRefreshFailed = data.archiveRefreshStatus === "FAILED";
+        const nextArchiveRefreshFailed =
+          data.archiveRefreshStatus === "FAILED" ||
+          data.activeGranteesRefreshStatus === "FAILED";
         const complete =
           (nextNotificationStatus === "SENT" || nextNotificationStatus === "NOT_REQUIRED") &&
           !nextArchiveRefreshFailed;
@@ -238,7 +221,7 @@ export default function AdminGranteesPageClient({
         </header>
 
         <GranteeStatusTable
-          grantees={visibleGrantees}
+          grantees={grantees}
           page={page}
           pageSize={pageSize}
           totalCount={totalCount}
@@ -247,9 +230,9 @@ export default function AdminGranteesPageClient({
           onQueryChange={setSearchQuery}
           onClearSearch={clearSearch}
           dueCount={dueCount}
-          dueFilter={dueFilter}
+          dueFilter={optimisticTab === "due"}
           submittedCount={submittedCount}
-          submittedFilter={submittedFilter}
+          submittedFilter={optimisticTab === "submitted"}
           onGranteeFilterChange={changeGranteeFilter}
           isLoading={isLoading || isSearchLoading}
           startNavigation={(callback) => startTransition(callback)}
@@ -303,12 +286,4 @@ export default function AdminGranteesPageClient({
       ) : null}
     </>
   );
-}
-
-function normalizeTokens(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[.,]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
 }
