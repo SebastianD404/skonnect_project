@@ -356,7 +356,7 @@ function isUploadCompleteForKey(files: UploadedFile[], key: SkeapUploadKey) {
   });
 }
 
-const STEPS = ["Profile", "School", "Educational Background", "Uploads"] as const;
+const STEPS = ["Profile", "Education", "Uploads"] as const;
 type PresetOptionGroup = {
   label: string;
   options: readonly string[];
@@ -465,11 +465,16 @@ function getSchoolPresetGroups(educationLevel: SkeapEducationLevel | "") {
   if (educationLevel === "Technical and Vocational (Tech-Voc)") {
     return SKEAP_SCHOOL_PRESETS.VOCATIONAL;
   }
+  const schoolLevels: readonly SchoolPresetLevel[] = [
+    "HIGH_SCHOOL",
+    "COLLEGE",
+    "VOCATIONAL",
+  ];
   return ["La Trinidad, Benguet", "Baguio City"]
     .map((label) => ({
       label,
-      options: Object.values(SKEAP_SCHOOL_PRESETS)
-        .flatMap((groups) => groups)
+      options: schoolLevels
+        .flatMap((level) => SKEAP_SCHOOL_PRESETS[level])
         .filter((group) => group.label === label)
         .flatMap((group) => group.options),
     }))
@@ -545,9 +550,6 @@ const FIELD_VALIDATION_MESSAGES: Record<string, readonly string[]> = {
   parentGuardianRegisteredVoter: [
     "A parent or legal guardian must be a duly registered voter of Barangay Pico.",
   ],
-  parentGuardianVoterFullName: [
-    "Enter the registered parent or legal guardian's full name (at least 3 characters).",
-  ],
   course: ["Course is required."],
   yearLevel: ["Year level is required."],
   fathersName: ["Father's name is required."],
@@ -574,6 +576,8 @@ type GroupedPresetComboboxProps = {
   disabled?: boolean;
   emptyMessage: string;
   schoolDropdown?: boolean;
+  labelClassName?: string;
+  inputRadiusClassName?: string;
 };
 
 function GroupedPresetCombobox({
@@ -591,6 +595,8 @@ function GroupedPresetCombobox({
   disabled = false,
   emptyMessage,
   schoolDropdown = false,
+  labelClassName = "text-sm font-semibold",
+  inputRadiusClassName = "rounded-lg",
 }: GroupedPresetComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -670,7 +676,7 @@ function GroupedPresetCombobox({
 
   return (
     <div ref={wrapperRef} className="relative flex min-w-0 flex-col">
-      <FormFieldLabel htmlFor={inputId} required={required} className="text-sm font-semibold">
+      <FormFieldLabel htmlFor={inputId} required={required} className={labelClassName}>
         {label}
       </FormFieldLabel>
       <div className="relative mt-1">
@@ -735,7 +741,7 @@ function GroupedPresetCombobox({
           }}
           placeholder={placeholder ?? `Select or type ${label.toLowerCase()}`}
           autoComplete="off"
-          className={`w-full min-w-0 rounded-lg border px-3 py-2 pr-16 shadow-sm transition-colors focus:outline-none focus:ring-2 ${disabled ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400" : invalid ? "border-rose-300 bg-rose-50/30 text-slate-900 ring-2 ring-rose-100" : "border-slate-300 bg-white text-slate-900 focus:border-blue-500 focus:ring-blue-100"}`}
+          className={`w-full min-w-0 ${inputRadiusClassName} border px-3 py-2 pr-16 shadow-sm transition-colors focus:outline-none focus:ring-2 ${disabled ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400" : invalid ? "border-rose-300 bg-rose-50/30 text-slate-900 ring-2 ring-rose-100" : "border-slate-300 bg-white text-slate-900 focus:border-blue-500 focus:ring-blue-100"}`}
         />
         <button
           type="button"
@@ -930,8 +936,6 @@ export default function SkeapApplicationWizard({
   const emailAddress = userProfile?.email ?? "";
   const [registeredVoter, setRegisteredVoter] = useState<boolean | null>(null);
   const [parentGuardianRegisteredVoter, setParentGuardianRegisteredVoter] = useState(false);
-  const [parentGuardianVoterFullName, setParentGuardianVoterFullName] = useState("");
-  const [parentGuardianContact, setParentGuardianContact] = useState("");
   const [totalFamilyMonthlyIncome, setTotalFamilyMonthlyIncome] = useState("");
   const yearLevels = educationLevel
     ? SKEAP_YEAR_LEVELS[educationLevel].filter((year) => isEligibleSkeapApplicantYearLevel(educationLevel, year))
@@ -979,7 +983,6 @@ export default function SkeapApplicationWizard({
         motherName: mothersMaidenName,
         isRegisteredVoter: registeredVoter,
         age: applicantAge,
-        parentVoterName: parentGuardianVoterFullName,
         confidence: file.ocrConfidence,
       },
     );
@@ -1062,6 +1065,7 @@ export default function SkeapApplicationWizard({
       }
 
       setIdentityDocuments((current) => current ? { ...current, photo: result.photo } : current);
+      markFieldValid("photoFile");
       window.dispatchEvent(new Event("skonnect-profile-updated"));
     } finally {
       setUpdatingPhoto(false);
@@ -1161,14 +1165,6 @@ export default function SkeapApplicationWizard({
       if (!gender.trim()) addError("gender", "Gender is required.");
       if (!contactNumber.trim()) addError("contactNumber", "Contact number is required.");
       if (!emailAddress.trim()) addError("emailAddress", "Email address is required.");
-      if (!photoFileUrl) {
-        addError(
-          "photoFile",
-          loadingIdentityDocuments
-            ? "Loading your verified KK Profile photo."
-            : identityDocumentsError || "Your verified KK Profile photo is unavailable."
-        );
-      }
       if (registeredVoter === null) addError("registeredVoter", "Please indicate Registered Voter (Yes/No).");
       if (isVotingAge && registeredVoter === false) {
         addError(
@@ -1183,12 +1179,15 @@ export default function SkeapApplicationWizard({
             "A parent or legal guardian must be a duly registered voter of Barangay Pico.",
           );
         }
-        if (parentGuardianVoterFullName.trim().length < 3) {
-          addError(
-            "parentGuardianVoterFullName",
-            "Enter the registered parent or legal guardian's full name (at least 3 characters).",
-          );
-        }
+      }
+      if (!fathersName.trim()) addError("fathersName", "Father's name is required.");
+      if (!fathersOccupation.trim()) addError("fathersOccupation", "Father's occupation is required.");
+      if (!fathersContact.trim()) addError("fathersContact", "Father's contact is required.");
+      if (!mothersMaidenName.trim()) addError("mothersMaidenName", "Mother's maiden name is required.");
+      if (!mothersOccupation.trim()) addError("mothersOccupation", "Mother's occupation is required.");
+      if (!mothersContact.trim()) addError("mothersContact", "Mother's contact is required.");
+      if (!totalFamilyMonthlyIncome.trim()) {
+        addError("totalFamilyMonthlyIncome", "Total family monthly income is required.");
       }
     }
     if (step === 1) {
@@ -1206,15 +1205,16 @@ export default function SkeapApplicationWizard({
       else if (!educationLevel || !isEligibleSkeapApplicantYearLevel(educationLevel, yearLevel)) {
         addError("yearLevel", "Select a valid year level for the chosen education level.");
       }
-      if (!fathersName.trim()) addError("fathersName", "Father's name is required.");
-      if (!fathersOccupation.trim()) addError("fathersOccupation", "Father's occupation is required.");
-      if (!fathersContact.trim()) addError("fathersContact", "Father's contact is required.");
-      if (!mothersMaidenName.trim()) addError("mothersMaidenName", "Mother's maiden name is required.");
-      if (!mothersOccupation.trim()) addError("mothersOccupation", "Mother's occupation is required.");
-      if (!mothersContact.trim()) addError("mothersContact", "Mother's contact is required.");
-      if (!totalFamilyMonthlyIncome.trim()) addError("totalFamilyMonthlyIncome", "Total family monthly income is required.");
     }
-    if (step === 3) {
+    if (step === 2) {
+      if (!photoFileUrl) {
+        addError(
+          "photoFile",
+          loadingIdentityDocuments
+            ? "Loading your verified KK Profile photo."
+            : identityDocumentsError || "Your verified KK Profile photo is unavailable."
+        );
+      }
       const requiredKeys = requiredDocuments.map((document) => document.key);
       const missingKeys = requiredKeys.filter((key) => !isUploadCompleteForKey(files, key));
       for (const key of missingKeys) {
@@ -1268,7 +1268,7 @@ export default function SkeapApplicationWizard({
   }
 
   function focusFirstInvalidInStep(currentStep: number) {
-    if (currentStep === 3) {
+    if (currentStep === 2) {
       const missingKey = requiredDocuments
         .map((document) => document.key)
         .find((key) => !isUploadCompleteForKey(files, key));
@@ -1431,7 +1431,6 @@ export default function SkeapApplicationWizard({
                   ? {
                       isRegisteredVoter: registeredVoter,
                       age: applicantAge,
-                      parentVoterName: parentGuardianVoterFullName,
                     }
                   : {}),
                 confidence: validation.confidence,
@@ -1703,15 +1702,6 @@ export default function SkeapApplicationWizard({
           parentGuardianRegisteredVoter: isMinorApplicant && registeredVoter === false
             ? parentGuardianRegisteredVoter
             : false,
-          parentGuardianVoterFullName: isMinorApplicant && registeredVoter === false
-            ? parentGuardianVoterFullName.trim()
-            : "",
-          parentGuardianName: isMinorApplicant
-            ? parentGuardianVoterFullName.trim()
-            : "",
-          parentGuardianContact: isMinorApplicant
-            ? parentGuardianContact.trim()
-            : "",
           voterCertificateFileUrl: doneUrls.find((u, idx) => files.findIndex((f) => f.requirement === "voter_certificate" && f.url === u) >= 0) || null,
           totalFamilyMonthlyIncome,
           educationalBackground: {
@@ -1762,19 +1752,25 @@ export default function SkeapApplicationWizard({
         </p>
       </div>
 
-      <div className="scrollbar-hide mb-4 flex flex-row flex-nowrap gap-2 overflow-x-auto">
+      <div className="mb-4 grid w-full grid-cols-3 gap-3">
         {STEPS.map((label, idx) => (
           <div
             key={label}
-            className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] ${
+            aria-current={idx === step ? "step" : undefined}
+            className={`flex w-full items-center justify-center gap-1 whitespace-nowrap rounded-xl border px-2 py-2.5 text-[10px] font-semibold uppercase tracking-wider transition sm:gap-2 sm:px-4 sm:text-xs ${
               idx === step
-                ? "bg-[#0F3D5C] text-white"
+                ? "border-[#0F2942] bg-[#0F2942] text-white shadow-sm"
                 : idx < step
-                ? "bg-emerald-100 text-emerald-700"
-                : "bg-slate-100 text-slate-500"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-slate-200/80 bg-slate-100 text-slate-500"
             }`}
           >
-            {label}
+            {idx < step ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <span aria-hidden="true">{idx + 1}.</span>
+            )}
+            <span>{label}</span>
           </div>
         ))}
       </div>
@@ -2042,39 +2038,176 @@ export default function SkeapApplicationWizard({
                 className={`mt-1 w-full cursor-not-allowed rounded-lg border px-3 py-2 focus:outline-none ${invalidFields.has("emailAddress") ? "border-rose-300 bg-rose-50/30 text-slate-900 ring-2 ring-rose-100" : "border-slate-200 bg-slate-50 text-slate-500"}`}
               />
             </label>
-            <div className="mt-2 md:col-span-2">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-                <p className="text-sm font-semibold text-slate-900">2x2 ID Picture</p>
-                <p className="mt-1 text-xs text-emerald-800">Attached securely from your verified records.</p>
-                {identityDocuments?.photo ? (
-                  <a
-                    href={identityDocuments.photo}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 inline-flex text-xs font-semibold text-emerald-800 underline"
-                  >
-                    View verified photo
-                  </a>
-                ) : loadingIdentityDocuments ? (
-                  <p
-                    className="mt-2 text-xs text-slate-500"
-                    aria-invalid={invalidFields.has("photoFile")}
-                    tabIndex={invalidFields.has("photoFile") ? -1 : undefined}
-                  >
-                    Loading verified photo…
-                  </p>
-                ) : (
-                  <p
-                    className="mt-2 text-xs text-rose-700"
-                    aria-invalid={invalidFields.has("photoFile")}
-                    tabIndex={invalidFields.has("photoFile") ? -1 : undefined}
-                  >
-                    {identityDocumentsError || "Verified photo is unavailable."}
-                  </p>
-                )}
+          </div>
+          <section className="mt-6 border-t border-slate-200 pt-6">
+            <div className="grid gap-3">
+              <h4 className="text-sm font-semibold">FAMILY BACKGROUND</h4>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex flex-col">
+                  <FormFieldLabel required className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Father&apos;s Name
+                  </FormFieldLabel>
+                  <input
+                    data-required="profile"
+                    required
+                    value={fathersName}
+                    onChange={(event) => {
+                      setFathersName(event.target.value);
+                      markFieldValid("fathersName");
+                    }}
+                    aria-invalid={invalidFields.has("fathersName")}
+                    className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("fathersName") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                  />
+                </label>
+                <OccupationCombobox
+                  label="Father's occupation"
+                  labelClassName="text-xs font-semibold uppercase tracking-wider text-slate-600"
+                  inputRadiusClassName="rounded-xl"
+                  value={fathersOccupation}
+                  onChange={(value) => {
+                    setFathersOccupation(value);
+                    markFieldValid("fathersOccupation");
+                  }}
+                  onValid={() => markFieldValid("fathersOccupation")}
+                  invalid={invalidFields.has("fathersOccupation")}
+                  error={validationErrors.fathersOccupation}
+                  required
+                  dataRequired="profile"
+                  disabled={fathersContact === "N/A"}
+                />
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex flex-col">
+                  <FormFieldLabel required className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Father&apos;s Contact
+                  </FormFieldLabel>
+                  <input
+                    data-required="profile"
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={fathersContact}
+                    disabled={fathersContact === "N/A"}
+                    onChange={(event) => {
+                      setFathersContact(event.target.value.replace(/\D/g, ""));
+                      markFieldValid("fathersContact");
+                    }}
+                    aria-invalid={invalidFields.has("fathersContact")}
+                    className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("fathersContact") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                  />
+                  <label className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+                    <input
+                      type="checkbox"
+                      checked={fathersContact === "N/A"}
+                      onChange={(event) => {
+                        const notApplicable = event.target.checked;
+                        setFathersContact(notApplicable ? "N/A" : "");
+                        setFathersOccupation((current) => {
+                          if (notApplicable) return current.trim() ? current : "N/A";
+                          return current === "N/A" ? "" : current;
+                        });
+                        markFieldValid("fathersContact");
+                        if (event.target.checked) markFieldValid("fathersOccupation");
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                    Not applicable (single-parent household)
+                  </label>
+                </label>
+                <label className="flex flex-col">
+                  <FormFieldLabel required className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Mother&apos;s Maiden Name
+                  </FormFieldLabel>
+                  <input
+                    data-required="profile"
+                    required
+                    value={mothersMaidenName}
+                    onChange={(event) => {
+                      setMothersMaidenName(event.target.value);
+                      markFieldValid("mothersMaidenName");
+                    }}
+                    aria-invalid={invalidFields.has("mothersMaidenName")}
+                    className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("mothersMaidenName") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                  />
+                </label>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <OccupationCombobox
+                  label="Mother's occupation"
+                  labelClassName="text-xs font-semibold uppercase tracking-wider text-slate-600"
+                  inputRadiusClassName="rounded-xl"
+                  value={mothersOccupation}
+                  onChange={(value) => {
+                    setMothersOccupation(value);
+                    markFieldValid("mothersOccupation");
+                  }}
+                  onValid={() => markFieldValid("mothersOccupation")}
+                  invalid={invalidFields.has("mothersOccupation")}
+                  error={validationErrors.mothersOccupation}
+                  required
+                  dataRequired="profile"
+                  disabled={mothersContact === "N/A"}
+                />
+                <label className="flex flex-col">
+                  <FormFieldLabel required className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Mother&apos;s Contact
+                  </FormFieldLabel>
+                  <input
+                    data-required="profile"
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={mothersContact}
+                    disabled={mothersContact === "N/A"}
+                    onChange={(event) => {
+                      setMothersContact(event.target.value.replace(/\D/g, ""));
+                      markFieldValid("mothersContact");
+                    }}
+                    aria-invalid={invalidFields.has("mothersContact")}
+                    className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("mothersContact") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                  />
+                  <label className="mt-2 flex items-center gap-2 text-xs text-slate-500">
+                    <input
+                      type="checkbox"
+                      checked={mothersContact === "N/A"}
+                      onChange={(event) => {
+                        const notApplicable = event.target.checked;
+                        setMothersContact(notApplicable ? "N/A" : "");
+                        setMothersOccupation((current) => {
+                          if (notApplicable) return current.trim() ? current : "N/A";
+                          return current === "N/A" ? "" : current;
+                        });
+                        markFieldValid("mothersContact");
+                        if (event.target.checked) markFieldValid("mothersOccupation");
+                      }}
+                      className="rounded border-slate-300"
+                    />
+                    Not applicable (single-parent household)
+                  </label>
+                </label>
+              </div>
+              <label className="flex flex-col">
+                <FormFieldLabel required className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  Total Family Monthly Income
+                </FormFieldLabel>
+                <input
+                  data-required="profile"
+                  required
+                  value={totalFamilyMonthlyIncome}
+                  onChange={(event) => {
+                    setTotalFamilyMonthlyIncome(event.target.value);
+                    markFieldValid("totalFamilyMonthlyIncome");
+                  }}
+                  aria-invalid={invalidFields.has("totalFamilyMonthlyIncome")}
+                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("totalFamilyMonthlyIncome") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                />
+              </label>
             </div>
-            <fieldset className="mt-2 flex flex-col gap-2 md:col-span-2">
+          </section>
+          <div className="mt-6 border-t border-slate-200 pt-6">
+            <fieldset className="flex flex-col gap-2">
               <legend>
                 <FormFieldLabel required className="text-sm font-semibold text-slate-900">Registered Voter</FormFieldLabel>
               </legend>
@@ -2187,55 +2320,8 @@ export default function SkeapApplicationWizard({
                   ) : null}
                 </div>
               ) : null}
-              {isMinorApplicant ? (
-                <div className="mt-3 grid gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5">
-                    <FormFieldLabel
-                      required={registeredVoter === false}
-                      className="text-sm font-medium text-slate-800"
-                    >
-                      Parent / Legal Guardian Name
-                    </FormFieldLabel>
-                    <input
-                      data-required={registeredVoter === false ? "profile" : undefined}
-                      name="parentGuardianVoterFullName"
-                      type="text"
-                      required={registeredVoter === false}
-                      minLength={registeredVoter === false ? 3 : undefined}
-                      value={parentGuardianVoterFullName}
-                      aria-invalid={invalidFields.has("parentGuardianVoterFullName")}
-                      aria-describedby={
-                        validationErrors.parentGuardianVoterFullName
-                          ? "parent-guardian-voter-name-error"
-                          : undefined
-                      }
-                      onChange={(event) => {
-                        setParentGuardianVoterFullName(event.target.value);
-                        markFieldValid("parentGuardianVoterFullName");
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-slate-900 ${invalidFields.has("parentGuardianVoterFullName") ? "border-rose-300 bg-rose-50/30" : "border-slate-300 bg-white"}`}
-                    />
-                    {validationErrors.parentGuardianVoterFullName ? (
-                      <span id="parent-guardian-voter-name-error" className="text-xs text-rose-600" role="alert">{validationErrors.parentGuardianVoterFullName}</span>
-                    ) : null}
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <FormFieldLabel className="text-sm font-medium text-slate-800">
-                      Parent / Legal Guardian Contact Number
-                    </FormFieldLabel>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      value={parentGuardianContact}
-                      onChange={(event) => setParentGuardianContact(event.target.value.replace(/\D/g, ""))}
-                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900"
-                    />
-                  </label>
-                </div>
-              ) : null}
             </fieldset>
           </div>
-
         </div>
       ) : null}
 
@@ -2245,9 +2331,9 @@ export default function SkeapApplicationWizard({
             <ValidationHint show />
           ) : null}
           <div>
-            <h4 className="text-sm font-semibold">SCHOOL INFORMATION</h4>
+            <h4 className="text-sm font-semibold">CURRENT ENROLLMENT</h4>
           </div>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
             <label className="flex flex-col">
               <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
                 Education Level
@@ -2290,6 +2376,36 @@ export default function SkeapApplicationWizard({
                 </span>
               ) : null}
             </label>
+            <label className="flex flex-col">
+              <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Year level</FormFieldLabel>
+              <div className="relative mt-1">
+                <select
+                  data-required="scholarship"
+                  required
+                  aria-required="true"
+                  value={yearLevel}
+                  disabled={!educationLevel}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    onYearLevelChange(value);
+                    if (value.trim()) markFieldValid("yearLevel");
+                  }}
+                  aria-invalid={invalidFields.has("yearLevel")}
+                  className={`w-full appearance-none rounded-xl border py-2 pl-3 pr-10 text-sm text-slate-900 ${invalidFields.has("yearLevel") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
+                >
+                  <option value="">{educationLevel ? "Select year level" : "Select education level first"}</option>
+                  {yearLevels.map((year) => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                  aria-hidden="true"
+                />
+              </div>
+            </label>
+          </div>
+          <div className="mt-4 w-full">
             {!isJuniorHighSchool ? (
               <div className="flex flex-col">
                 <div className="flex min-h-5 items-center justify-between gap-3">
@@ -2298,7 +2414,7 @@ export default function SkeapApplicationWizard({
                     required
                     className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500"
                   >
-                    {isSeniorHighSchool ? "Academic / TVL Strand" : "Current / Intended Course"}
+                    Course / Strand
                   </FormFieldLabel>
                   {courseSelectValue === "__OTHER__" ? (
                     <button
@@ -2374,7 +2490,7 @@ export default function SkeapApplicationWizard({
             ) : (
               <label className="flex flex-col">
                 <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  Current / Intended Course
+                  Course / Strand
                 </FormFieldLabel>
                 <input
                   data-required="scholarship"
@@ -2382,201 +2498,19 @@ export default function SkeapApplicationWizard({
                   value={course || "General Secondary Curriculum"}
                   className="mt-1 w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-600"
                 />
-                <span className="mt-1 text-xs text-slate-500">
-                  Standard Junior High School curriculum.
-                </span>
               </label>
             )}
-            <label className="flex flex-col">
-              <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Year level</FormFieldLabel>
-              <div className="relative mt-1">
-                <select
-                  data-required="scholarship"
-                  required
-                  aria-required="true"
-                  value={yearLevel}
-                  disabled={!educationLevel}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    onYearLevelChange(value);
-                    if (value.trim()) markFieldValid("yearLevel");
-                  }}
-                  aria-invalid={invalidFields.has("yearLevel")}
-                  className={`w-full appearance-none rounded-xl border py-2 pl-3 pr-10 text-sm text-slate-900 ${invalidFields.has("yearLevel") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                >
-                  <option value="">{educationLevel ? "Select year level" : "Select education level first"}</option>
-                  {yearLevels.map((year) => (
-                    <option key={year} value={year}>{year}</option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                  aria-hidden="true"
-                />
-              </div>
-            </label>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              {isJuniorHighSchool
+                ? "Standard Junior High School curriculum."
+                : isSeniorHighSchool
+                  ? "Choose your academic or TVL strand."
+                  : isTechVoc
+                    ? "Choose your current or intended technical-vocational course."
+                    : "Choose your current or intended course."}
+            </p>
           </div>
-
-          <div className="mt-4 grid gap-3">
-            <div>
-              <h4 className="text-sm font-semibold">FAMILY BACKGROUND</h4>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <label className="flex flex-col">
-                <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Father&apos;s Name</FormFieldLabel>
-                <input
-                  data-required="scholarship"
-                  required
-                  value={fathersName}
-                  onChange={(e) => {
-                    setFathersName(e.target.value);
-                    markFieldValid("fathersName");
-                  }}
-                  aria-invalid={invalidFields.has("fathersName")}
-                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("fathersName") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                />
-              </label>
-              <OccupationCombobox
-                label="Father's occupation"
-                value={fathersOccupation}
-                onChange={(value) => {
-                  setFathersOccupation(value);
-                  markFieldValid("fathersOccupation");
-                }}
-                onValid={() => markFieldValid("fathersOccupation")}
-                invalid={invalidFields.has("fathersOccupation")}
-                error={validationErrors.fathersOccupation}
-                required
-                dataRequired="scholarship"
-                disabled={fathersContact === "N/A"}
-              />
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <label className="flex flex-col">
-                <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Father&apos;s contact</FormFieldLabel>
-                <input
-                  data-required="scholarship"
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={fathersContact}
-                  disabled={fathersContact === "N/A"}
-                  onChange={(e) => {
-                    setFathersContact(e.target.value.replace(/\D/g, ""));
-                    markFieldValid("fathersContact");
-                  }}
-                  aria-invalid={invalidFields.has("fathersContact")}
-                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("fathersContact") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                />
-                <label className="mt-2 flex items-center gap-2 text-xs text-slate-500">
-                  <input
-                    type="checkbox"
-                    checked={fathersContact === "N/A"}
-                    onChange={(e) => {
-                      const notApplicable = e.target.checked;
-                      setFathersContact(notApplicable ? "N/A" : "");
-                      setFathersOccupation((current) => {
-                        if (notApplicable) return current.trim() ? current : "N/A";
-                        return current === "N/A" ? "" : current;
-                      });
-                      markFieldValid("fathersContact");
-                      if (e.target.checked) markFieldValid("fathersOccupation");
-                    }}
-                    className="rounded border-slate-300"
-                  />
-                  Not applicable (single-parent household)
-                </label>
-              </label>
-              <label className="flex flex-col">
-                <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Mother&apos;s maiden name</FormFieldLabel>
-                <input
-                  data-required="scholarship"
-                  required
-                  value={mothersMaidenName}
-                  onChange={(e) => {
-                    setMothersMaidenName(e.target.value);
-                    markFieldValid("mothersMaidenName");
-                  }}
-                  aria-invalid={invalidFields.has("mothersMaidenName")}
-                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("mothersMaidenName") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                />
-              </label>
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <OccupationCombobox
-                label="Mother's occupation"
-                value={mothersOccupation}
-                onChange={(value) => {
-                  setMothersOccupation(value);
-                  markFieldValid("mothersOccupation");
-                }}
-                onValid={() => markFieldValid("mothersOccupation")}
-                invalid={invalidFields.has("mothersOccupation")}
-                error={validationErrors.mothersOccupation}
-                required
-                dataRequired="scholarship"
-                disabled={mothersContact === "N/A"}
-              />
-              <label className="flex flex-col">
-                <FormFieldLabel required className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Mother&apos;s contact</FormFieldLabel>
-                <input
-                  data-required="scholarship"
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={mothersContact}
-                  disabled={mothersContact === "N/A"}
-                  onChange={(e) => {
-                    setMothersContact(e.target.value.replace(/\D/g, ""));
-                    markFieldValid("mothersContact");
-                  }}
-                  aria-invalid={invalidFields.has("mothersContact")}
-                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("mothersContact") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                />
-                <label className="mt-2 flex items-center gap-2 text-xs text-slate-500">
-                  <input
-                    type="checkbox"
-                    checked={mothersContact === "N/A"}
-                    onChange={(e) => {
-                      const notApplicable = e.target.checked;
-                      setMothersContact(notApplicable ? "N/A" : "");
-                      setMothersOccupation((current) => {
-                        if (notApplicable) return current.trim() ? current : "N/A";
-                        return current === "N/A" ? "" : current;
-                      });
-                      markFieldValid("mothersContact");
-                      if (e.target.checked) markFieldValid("mothersOccupation");
-                    }}
-                    className="rounded border-slate-300"
-                  />
-                  Not applicable (single-parent household)
-                </label>
-              </label>
-            </div>
-            <div className="mt-3">
-              <label className="flex flex-col">
-                <FormFieldLabel required className="text-sm font-semibold">Total Family Monthly Income</FormFieldLabel>
-                <input
-                  data-required="scholarship"
-                  required
-                  value={totalFamilyMonthlyIncome}
-                  onChange={(e) => {
-                    setTotalFamilyMonthlyIncome(e.target.value);
-                    markFieldValid("totalFamilyMonthlyIncome");
-                  }}
-                  aria-invalid={invalidFields.has("totalFamilyMonthlyIncome")}
-                  className={`mt-1 rounded-xl border px-3 py-2 text-slate-900 ${invalidFields.has("totalFamilyMonthlyIncome") ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100" : "border-slate-300 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100"}`}
-                />
-              </label>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-        {step === 2 ? (
-          <div className="grid gap-6 rounded-2xl border border-slate-200 bg-white p-6">
+          <section className="mt-6 border-t border-slate-200 pt-6">
             <div>
               <h4 className="text-sm font-semibold">EDUCATIONAL BACKGROUND</h4>
               <p className="mt-1 text-xs text-slate-500">Leave blank if not applicable.</p>
@@ -2662,10 +2596,11 @@ export default function SkeapApplicationWizard({
                 </label>
               </div>
             </div>
-          </div>
-        ) : null}
+          </section>
+        </div>
+      ) : null}
 
-        {step === 3 ? (
+        {step === 2 ? (
         <div className="grid gap-6 rounded-2xl border border-slate-200 bg-white p-6">
           {hasPriorRevocation ? (
             <div
@@ -2714,6 +2649,8 @@ export default function SkeapApplicationWizard({
                   href={identityDocuments.photo}
                   onUpdate={updateProfilePhoto}
                   isUploading={updatingPhoto}
+                  invalid={invalidFields.has("photoFile")}
+                  validationError={validationErrors.photoFile}
                 />
                 <VerifiedIdentityDocumentCard label="Birth Certificate" links={[{ label: "View document", href: identityDocuments.birthCertificate }]} />
                 <VerifiedIdentityDocumentCard
@@ -3114,11 +3051,15 @@ function UpdatablePhotoDocumentCard({
   href,
   onUpdate,
   isUploading,
+  invalid = false,
+  validationError,
 }: {
   label: string;
   href: string;
   onUpdate: (file: File) => Promise<void>;
   isUploading: boolean;
+  invalid?: boolean;
+  validationError?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -3146,22 +3087,30 @@ function UpdatablePhotoDocumentCard({
   }
 
   return (
-    <article className="rounded-xl border border-emerald-200 bg-white p-3">
+    <article className={`rounded-xl border bg-white p-3 ${invalid ? "border-rose-300" : "border-emerald-200"}`}>
       <div className="flex items-start gap-2">
-        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+        {href ? (
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+        ) : (
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+        )}
         <div className="min-w-0 flex-1">
           <h4 className="text-sm font-semibold text-slate-900">
             <FormFieldLabel required>{label}</FormFieldLabel>
           </h4>
-          <p className="mt-1 text-xs text-emerald-700">Attached securely from your KK Profile</p>
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-2 inline-flex text-xs font-semibold text-[#0F3D5C] underline"
-          >
-            View current photo
-          </a>
+          <p className={`mt-1 text-xs ${href ? "text-emerald-700" : "text-rose-700"}`}>
+            {href ? "Attached securely from your KK Profile" : "No verified photo is on file. Upload one to continue."}
+          </p>
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex text-xs font-semibold text-[#0F3D5C] underline"
+            >
+              View current photo
+            </a>
+          ) : null}
           <p className="mt-2 text-xs text-slate-600">
             Ensure this is your latest photo. Click to update if needed.
           </p>
@@ -3181,10 +3130,14 @@ function UpdatablePhotoDocumentCard({
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={isUploading}
+            aria-invalid={invalid}
+            aria-describedby={validationError ? "photo-file-error" : undefined}
+            data-focus-invalid={invalid ? "true" : undefined}
             className="mt-3 inline-flex items-center rounded-lg border border-[#0F3D5C] px-3 py-1.5 text-xs font-semibold text-[#0F3D5C] transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
           >
             {isUploading ? "Updating photo…" : "Update Photo"}
           </button>
+          {validationError ? <p id="photo-file-error" role="alert" className="mt-2 text-xs text-rose-700">{validationError}</p> : null}
           {error ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
         </div>
       </div>

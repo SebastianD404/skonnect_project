@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { isKKMemberAgeOutReason } from "@/lib/kk-member-archive";
 import { KKProfilingRowActions } from "./KKProfilingRowActions";
@@ -18,6 +18,7 @@ import type { KKMemberArchiveReasonOption } from "@/lib/kk-member-archive";
 import { useKKProfilingTableSearch } from "./KKProfilingTableSearch";
 import { useRegistryMembersSearchStatus } from "../registry/RegistryMembersSearchStatus";
 import { RegistryMembersViewRowsProvider } from "../registry/RegistryMembersViewRowsContext";
+import { getSkeapLifecycleState } from "@/lib/skeap-lifecycle";
 import {
   KKProfilingMobileTableSkeleton,
   KKProfilingTableSkeletonRows,
@@ -28,14 +29,32 @@ function rowsForStatus(registrations: KKProfilingRegistration[], statusLabel?: s
   if (!normalizedTab) return registrations;
 
   return registrations.filter((registration) => {
-    const status = String(registration.reviewStatus ?? "Pending").trim().toLowerCase().replace(/_/g, " ");
-    if (normalizedTab === "pending" || normalizedTab === "pending review") {
-      return status === "pending" || status === "pending review" || status === "manual review";
+    const status = getRegistrationStatus(registration).toLowerCase().replace(/_/g, " ");
+    if (["pending", "pending application", "pending review"].includes(normalizedTab)) {
+      return isPendingQueueRegistration(registration);
     }
     if (normalizedTab === "withdrawn") return status === "withdrawn" || status === "rejected";
     if (normalizedTab === "for physical ctc") return status === "for physical ctc";
     return status === normalizedTab;
   });
+}
+
+function getRegistrationStatus(registration: KKProfilingRegistration) {
+  return registration.reviewStatus?.trim() || registration.status?.trim() || "Pending";
+}
+
+function isPendingQueueRegistration(registration: KKProfilingRegistration) {
+  const status = getRegistrationStatus(registration).trim().toLowerCase().replace(/_/g, " ");
+  return (
+    ["pending", "pending review", "manual review", "under review"].includes(status) ||
+    registration.requiresManualReview === true ||
+    registration.needsManualReview === true ||
+    isKKProfilingManualReview(registration.reviewNotes)
+  );
+}
+
+function getRegistrationStatusLabel(registration: KKProfilingRegistration) {
+  return isPendingQueueRegistration(registration) ? "Pending" : getRegistrationStatus(registration);
 }
 
 function getArchiveNotificationMessage(
@@ -65,49 +84,11 @@ function getArchiveNotificationMessage(
   return "Profile archived, but resident notifications could not be sent.";
 }
 
-export function getSkeapStatusBadge(status?: string | null) {
-  switch (status?.toUpperCase()) {
-    case "ACTIVE":
-      return {
-        label: "Active Scholar",
-        className: "bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200",
-      };
-    case "PROBATIONARY":
-      return {
-        label: "Probationary Scholar",
-        className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
-      };
-    case "APPROVED":
-      return {
-        label: "Approved Application",
-        className: "bg-sky-50 text-sky-700 ring-1 ring-sky-200",
-      };
-    case "WAITLISTED":
-      return {
-        label: "Waitlisted",
-        className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
-      };
-    case "PENDING":
-      return {
-        label: "Application Pending",
-        className: "bg-slate-100 text-slate-600",
-      };
-    case "REMOVED":
-      return {
-        label: "Former Scholar",
-        className: "bg-slate-100 text-slate-600",
-      };
-    case "AGED_OUT_CONCLUDED":
-      return {
-        label: "Aged Out / Concluded",
-        className: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
-      };
-    default:
-      return {
-        label: "KK Profile Only",
-        className: "bg-slate-100 text-slate-600",
-      };
-  }
+export function getSkeapStatusBadge(
+  granteeStatus?: string | null,
+  applicationStatus?: string | null,
+) {
+  return getSkeapLifecycleState(granteeStatus, applicationStatus);
 }
 
 function DuplicateFlagBadge({ registration }: { registration: KKProfilingRegistration }) {
@@ -386,10 +367,12 @@ export function KKProfilingRegistrationsTable({
             aria-busy={isLoading}
           >
             {isLoading ? <KKProfilingMobileTableSkeleton /> : filteredRows.map((registration) => {
-              const status = registration.reviewStatus || "Pending";
+              const status = getRegistrationStatusLabel(registration);
               const normalizedStatus = status.toLowerCase();
-              const statusClass =
-                normalizedStatus === "approved"
+              const isPending = isPendingQueueRegistration(registration);
+              const statusClass = isPending
+                ? "border-amber-200 bg-amber-50 text-amber-700"
+                : normalizedStatus === "approved"
                   ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                   : normalizedStatus === "withdrawn"
                     ? "border-slate-200 bg-slate-100 text-slate-600"
@@ -400,6 +383,9 @@ export function KKProfilingRegistrationsTable({
                     : normalizedStatus === "returned" || normalizedStatus === "rejected"
                       ? "border-rose-200 bg-rose-50 text-rose-700"
                       : "border-slate-200 bg-slate-100 text-slate-700";
+              const statusBadgeClass = isPending
+                ? "inline-flex shrink-0 items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700"
+                : `shrink-0 rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${statusClass}`;
 
               return (
                 <article key={registration.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -413,7 +399,7 @@ export function KKProfilingRegistrationsTable({
                         {registration.email}
                       </p>
                     </div>
-                    <span className={`shrink-0 rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${statusClass}`}>
+                    <span className={statusBadgeClass}>
                       {status}
                     </span>
                   </div>
@@ -428,12 +414,6 @@ export function KKProfilingRegistrationsTable({
                       <dd className="mt-0.5 truncate font-semibold text-slate-800">{registration.youthClassification}</dd>
                     </div>
                   </dl>
-
-                  {registration.requiresManualReview || isKKProfilingManualReview(registration.reviewNotes) ? (
-                    <p className="text-xs font-medium text-amber-800">
-                      {registration.reviewNotes || "Requires manual review"}
-                    </p>
-                  ) : null}
 
                   <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
                     <span className="text-[11px] text-slate-500">
@@ -465,7 +445,10 @@ export function KKProfilingRegistrationsTable({
             aria-busy={isLoading}
           >
             {isLoading ? <KKProfilingMobileTableSkeleton /> : filteredRows.map((registration) => {
-              const statusBadge = getSkeapStatusBadge(registration.skeapStatus);
+              const statusBadge = getSkeapStatusBadge(
+                registration.user?.grantee?.status ?? registration.skeapStatus,
+                registration.applicationStatus,
+              );
 
               return (
                 <article key={registration.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -609,11 +592,11 @@ export function KKProfilingRegistrationsTable({
                   <td className={`${cellPadding} ${fitContainer ? "text-center" : ""}`}>{registration.registeredSKVoter}</td>
                   {!showMemberRoleColumn ? (
                     <td className={`${cellPadding} ${fitContainer ? "text-center" : ""}`}>
-                      {String(registration.reviewStatus || "Pending").toLowerCase() === "approved" ? (
+                        {getRegistrationStatusLabel(registration).toLowerCase() === "approved" ? (
                         <span className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-emerald-200/60 bg-emerald-50 ${fitContainer ? "px-2.5 py-0.5 text-xs font-medium" : "px-2.5 py-1 text-[10px] font-bold"} text-emerald-700`}>
                           Approved
                         </span>
-                      ) : String(registration.reviewStatus || "").toLowerCase() === "rejected" ? (
+                        ) : getRegistrationStatusLabel(registration).toLowerCase() === "rejected" ? (
                         <div className="flex flex-col items-start gap-1">
                           <span className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 ${fitContainer ? "px-2.5 py-0.5 text-xs font-medium" : "px-2.5 py-1 text-[10px] font-bold"} text-rose-700`}>
                             Rejected
@@ -624,35 +607,32 @@ export function KKProfilingRegistrationsTable({
                             </span>
                           ) : null}
                         </div>
-                      ) : String(registration.reviewStatus || "").toLowerCase() === "withdrawn" ? (
+                      ) : getRegistrationStatusLabel(registration).toLowerCase() === "withdrawn" ? (
                         <span className={`inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 ${fitContainer ? "px-2.5 py-0.5 text-xs font-medium" : "px-2.5 py-1 text-[10px] font-bold"} text-slate-600`}>
                           Withdrawn
                         </span>
                       ) : ["for physical ctc", "for_physical_ctc"].includes(
-                        String(registration.reviewStatus || "").toLowerCase(),
+                        getRegistrationStatusLabel(registration).toLowerCase(),
                       ) ? (
                         <span className="inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700">
                           For Physical CTC
                         </span>
+                      ) : isPendingQueueRegistration(registration) ? (
+                        <span className="inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                          Pending
+                        </span>
                       ) : (
-                        registration.requiresManualReview || isKKProfilingManualReview(registration.reviewNotes) ? (
-                          <span
-                            title={registration.reviewNotes ?? "This registration needs manual review."}
-                            className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900"
-                          >
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            Manual Review
-                          </span>
-                        ) : (
-                          <span className="capitalize text-slate-700">{registration.reviewStatus || "Pending"}</span>
-                        )
+                        <span className="capitalize text-slate-700">{getRegistrationStatusLabel(registration)}</span>
                       )}
                     </td>
                   ) : null}
                   {showMemberRoleColumn ? (
                     <td className={`${cellPadding} ${fitContainer ? "text-center" : ""}`}>
                       {(() => {
-                        const statusBadge = getSkeapStatusBadge(registration.skeapStatus);
+                        const statusBadge = getSkeapStatusBadge(
+                          registration.user?.grantee?.status ?? registration.skeapStatus,
+                          registration.applicationStatus,
+                        );
                         return (
                           <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${statusBadge.className}`}>
                             {statusBadge.label}

@@ -97,11 +97,11 @@ describe("official SK Excel report template", () => {
         { header: "No.", key: "no" },
         { header: "Name", key: "name" },
         { header: "Position", key: "position" },
-        { header: "Incentives", key: "incentiveA" },
-        { header: "Incentives", key: "incentiveB" },
-        { header: "Incentives", key: "incentiveC" },
-        { header: "Total", key: "total" },
-        { header: "Net Amount Due", key: "netAmountDue" },
+        { header: "Incentives", key: "incentiveA", numFmt: '"₱"#,##0.00' },
+        { header: "Incentives", key: "incentiveB", numFmt: '"₱"#,##0.00' },
+        { header: "Incentives", key: "incentiveC", numFmt: '"₱"#,##0.00' },
+        { header: "Total", key: "total", numFmt: '"₱"#,##0.00' },
+        { header: "Net Amount Due", key: "netAmountDue", numFmt: '"₱"#,##0.00' },
         { header: "Signature of Recipient", key: "signature" },
       ],
       rows: [{
@@ -115,6 +115,17 @@ describe("official SK Excel report template", () => {
         netAmountDue: 5_000,
         signature: null,
       }],
+      grandTotalRow: {
+        no: null,
+        name: "TOTAL",
+        position: null,
+        incentiveA: null,
+        incentiveB: null,
+        incentiveC: null,
+        total: 5_000,
+        netAmountDue: 5_000,
+        signature: null,
+      },
       summary: [],
       totalCount: 1,
       totalRecipients: 7,
@@ -124,19 +135,25 @@ describe("official SK Excel report template", () => {
     });
     const worksheet = workbook.worksheets[0];
 
-    expect(worksheet.getCell("A13").value).toBe("FINANCIAL SUMMARY");
-    expect(worksheet.getCell("A14").value).toBe("Total Recipients");
-    expect(worksheet.getCell("E14").value).toBe(7);
-    expect(worksheet.getCell("A15").value).toBe("Allocated Budget");
-    expect(worksheet.getCell("E15").value).toBe(50_000);
-    expect(worksheet.getCell("A16").value).toBe("Total Disbursed");
-    expect(worksheet.getCell("E16").value).toBe(35_000);
-    expect(worksheet.getCell("A17").value).toBe("Fund Left");
-    expect(worksheet.getCell("E17").value).toBe(15_000);
-    expect(worksheet.getCell("E14").numFmt).toBeUndefined();
-    expect(worksheet.getCell("E15").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("D11").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("G11").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("H11").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("D12").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("G12").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("H12").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("A14").value).toBe("FINANCIAL SUMMARY");
+    expect(worksheet.getCell("A15").value).toBe("Total Recipients");
+    expect(worksheet.getCell("E15").value).toBe(7);
+    expect(worksheet.getCell("A16").value).toBe("Allocated Budget");
+    expect(worksheet.getCell("E16").value).toBe(50_000);
+    expect(worksheet.getCell("A17").value).toBe("Total Disbursed");
+    expect(worksheet.getCell("E17").value).toBe(35_000);
+    expect(worksheet.getCell("A18").value).toBe("Fund Left");
+    expect(worksheet.getCell("E18").value).toBe(15_000);
+    expect(worksheet.getCell("E15").numFmt).toBe("#,##0");
     expect(worksheet.getCell("E16").numFmt).toBe('"₱"#,##0.00');
     expect(worksheet.getCell("E17").numFmt).toBe('"₱"#,##0.00');
+    expect(worksheet.getCell("E18").numFmt).toBe('"₱"#,##0.00');
   });
 
   it("exports the unclaimed payout, allocated budget, and fund-left summary values", () => {

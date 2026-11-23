@@ -4,6 +4,7 @@ import { AppProviders } from "./components/AppProviders";
 import {
   createClient,
   isAuthSessionMissingError,
+  isAuthRetryableFetchError,
   isRefreshTokenMissingError,
 } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/auth";
@@ -34,12 +35,26 @@ export default async function RootLayout({
 
 async function getInitialAuthUser() {
   const supabase = await createClient();
+  let sessionResult: Awaited<ReturnType<typeof supabase.auth.getSession>>;
+  try {
+    sessionResult = await supabase.auth.getSession();
+  } catch (error) {
+    if (isAuthRetryableFetchError(error)) {
+      console.warn("Supabase auth is temporarily unreachable; the client will retry loading the session.");
+      return undefined;
+    }
+    throw error;
+  }
   const {
     data: { session },
     error: sessionError,
-  } = await supabase.auth.getSession();
+  } = sessionResult;
 
   if (sessionError) {
+    if (isAuthRetryableFetchError(sessionError)) {
+      console.warn("Supabase auth is temporarily unreachable; the client will retry loading the session.");
+      return undefined;
+    }
     if (isRefreshTokenMissingError(sessionError)) {
       return null;
     }
@@ -65,6 +80,10 @@ async function getInitialAuthUser() {
   } catch (error) {
     if (isAuthSessionMissingError(error) || isRefreshTokenMissingError(error)) {
       return null;
+    }
+    if (isAuthRetryableFetchError(error)) {
+      console.warn("Supabase auth is temporarily unreachable; the client will retry loading the session.");
+      return undefined;
     }
 
     throw error;

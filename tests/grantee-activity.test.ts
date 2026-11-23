@@ -15,7 +15,7 @@ describe("buildGranteeActivity", () => {
       label: "2026-2027 First Semester payout · receipt confirmed",
       date: new Date("2026-11-12T10:00:00.000Z"),
       kind: "confirmed",
-      detail: "₱5,000",
+      detail: "₱5,000.00",
     }]);
   });
 

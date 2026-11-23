@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   ensureProfile: vi.fn(),
   buildReportDataset: vi.fn(),
   logAuditEvent: vi.fn(),
+  buildAccountingPayrollWorkbook: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -14,8 +15,16 @@ vi.mock("@/lib/auth", () => ({ ensureProfile: mocks.ensureProfile }));
 vi.mock("@/lib/audit/logger", () => ({ logAuditEvent: mocks.logAuditEvent }));
 vi.mock("@/lib/report-dataset", () => ({
   buildReportDataset: mocks.buildReportDataset,
-  isReportKey: (value: string) => value === "full_kk_census",
+  isReportKey: (value: string) => [
+    "full_kk_census",
+    "skeap_financial",
+    "cash_disbursement_receipts",
+    "unclaimed_allowances",
+  ].includes(value),
   ReportDatasetError: class ReportDatasetError extends Error {},
+}));
+vi.mock("@/lib/accounting/payroll-workbook", () => ({
+  buildAccountingPayrollWorkbook: mocks.buildAccountingPayrollWorkbook,
 }));
 
 import { NextRequest } from "next/server";
@@ -33,6 +42,9 @@ describe("admin report export endpoint", () => {
       rows: [{ name: "Resident One" }],
       summary: [{ label: "Total Records", value: 1 }],
       totalCount: 1,
+    });
+    mocks.buildAccountingPayrollWorkbook.mockResolvedValue({
+      xlsx: { writeBuffer: vi.fn().mockResolvedValue(Buffer.from("xlsx")) },
     });
   });
 
@@ -53,5 +65,41 @@ describe("admin report export endpoint", () => {
       metadata: expect.objectContaining({ reportKey: "full_kk_census", recordCount: 1 }),
     }));
     expect(await response.arrayBuffer()).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it.each([
+    ["skeap_financial", "masterlist"],
+    ["cash_disbursement_receipts", "disbursed"],
+    ["unclaimed_allowances", "unclaimed"],
+  ] as const)("uses the Accounting payroll workbook for %s", async (reportKey, expectedType) => {
+    mocks.buildReportDataset.mockResolvedValue({
+      title: reportKey,
+      columns: [],
+      rows: [{ name: "Scholar One", position: "Scholar", total: 5000 }],
+      summary: [],
+      totalCount: 1,
+      semesterLabel: "First Semester 2026–2027",
+      allocatedBudget: 50_000,
+      totalDisbursed: 20_000,
+      totalUnclaimedAmount: 5_000,
+      fundLeft: 30_000,
+    });
+
+    const response = await GET(
+      new NextRequest(`http://localhost/api/admin/reports/export?type=${reportKey}&semester=First+Semester+2026-2027`),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.buildAccountingPayrollWorkbook).toHaveBeenCalledWith(expect.objectContaining({
+      reportType: expectedType,
+      semesterLabel: "First Semester 2026–2027",
+      summary: {
+        allocatedBudget: 50_000,
+        totalDisbursed: 20_000,
+        totalUnclaimed: 5_000,
+        fundLeft: 30_000,
+      },
+      rows: [{ name: "Scholar One", position: "Scholar", amount: 5000 }],
+    }));
   });
 });

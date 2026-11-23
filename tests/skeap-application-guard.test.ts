@@ -175,29 +175,17 @@ describe("handleSkeapApply", () => {
         age: 18,
         registeredVoter: false,
         parentGuardianRegisteredVoter: false,
-        parentGuardianVoterFullName: "",
         uploadedFiles: requiredUploads,
       })).toContain("Section 3(6)");
     });
 
-    it("requires a registered parent or guardian and their full name for minors", () => {
+    it("requires confirmation that a parent or guardian is a registered voter for minors", () => {
       expect(getSkeapSubmissionGuardError({
         age: 17,
         registeredVoter: false,
-        parentGuardianRegisteredVoter: true,
-        parentGuardianVoterFullName: " ",
+        parentGuardianRegisteredVoter: false,
         uploadedFiles: requiredUploads,
-      })).toContain("full name");
-    });
-
-    it("requires a parent or guardian voter name with at least three trimmed characters", () => {
-      expect(getSkeapSubmissionGuardError({
-        age: 17,
-        registeredVoter: false,
-        parentGuardianRegisteredVoter: true,
-        parentGuardianVoterFullName: " A ",
-        uploadedFiles: requiredUploads,
-      })).toContain("at least 3 characters");
+      })).toContain("duly registered voter");
     });
 
     it.each([
@@ -213,7 +201,6 @@ describe("handleSkeapApply", () => {
         age: 18,
         registeredVoter: true,
         parentGuardianRegisteredVoter: false,
-        parentGuardianVoterFullName: "",
         uploadedFiles: uploadsMissingDocument,
       })).toContain(missingKey);
     });
@@ -226,17 +213,15 @@ describe("handleSkeapApply", () => {
         age: 17,
         registeredVoter: false,
         parentGuardianRegisteredVoter: true,
-        parentGuardianVoterFullName: "Parent Guardian",
         uploadedFiles: uploadsMissingVoterCertificate,
       })).toContain(SKEAP_UPLOAD_KEY.VOTER_CERTIFICATE);
     });
 
-    it("allows eligible submissions with all required uploads", () => {
+    it("allows eligible minors with guardian confirmation and required uploads without a guardian name", () => {
       expect(getSkeapSubmissionGuardError({
         age: 17,
         registeredVoter: false,
         parentGuardianRegisteredVoter: true,
-        parentGuardianVoterFullName: "Parent Guardian",
         uploadedFiles: requiredUploads,
       })).toBeNull();
     });

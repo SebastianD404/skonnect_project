@@ -19,7 +19,7 @@ export function RegistryMembersCsvExportButton() {
       ageGroup: row.youthAgeGroup,
       classification: row.youthClassification,
       skVoter: row.registeredSKVoter,
-      skeapStatus: getSkeapStatusBadge(row.skeapStatus).label,
+      skeapStatus: getSkeapStatusBadge(row.skeapStatus, null).label,
     })));
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);

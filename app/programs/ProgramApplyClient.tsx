@@ -66,7 +66,7 @@ function SkeapPrerequisiteModal({
   applicationStatus: string | null;
   message: string | null;
   onClose: () => void;
-  onAction: (action: "kk" | "dashboard" | "retry") => void;
+  onAction: (action: "kk" | "kk-status" | "applications" | "retry") => void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
 
@@ -114,10 +114,10 @@ function SkeapPrerequisiteModal({
   const description = isMissingProfile
     ? "You need to complete your Katipunan ng Kabataan (KK) profile for Barangay Pico before submitting a SKEAP scholarship application."
     : isUnderReview
-      ? "You have already submitted your KK profiling application. The Barangay Pico SK Admin will review and approve your profile first before you can apply for SKEAP. You can track or manage your application in your dashboard."
+      ? "You have already submitted your KK profiling application. The Barangay Pico SK Admin will review and approve your profile before you can apply for SKEAP. Track or manage it on your KK Profiling status page."
       : isError
         ? message || "We couldn't verify your application status. Please try again."
-        : `You already have a SKEAP application on file${applicationStatus ? ` (${applicationStatus.replaceAll("_", " ").toLowerCase()})` : ""}. You can manage your application and track its status in your dashboard.`;
+        : `You already have a SKEAP application on file${applicationStatus ? ` (${applicationStatus.replaceAll("_", " ").toLowerCase()})` : ""}. Manage it in the Application Center.`;
 
   return (
     <div
@@ -176,7 +176,13 @@ function SkeapPrerequisiteModal({
           <button
             type="button"
             onClick={() => onAction(
-              isMissingProfile ? "kk" : isError ? "retry" : "dashboard",
+              isMissingProfile
+                ? "kk"
+                : isError
+                  ? "retry"
+                  : isUnderReview
+                    ? "kk-status"
+                    : "applications",
             )}
             className="inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F3D5C] px-4 text-sm font-semibold text-white transition hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2 sm:w-auto sm:px-5"
           >
@@ -681,8 +687,10 @@ export default function ProgramApplyClient({
           closePrerequisiteModal();
           if (action === "kk") {
             router.push("/youth/kk-profiling?from=skeap");
-          } else if (action === "dashboard") {
-            router.push("/youth-dashboard");
+          } else if (action === "kk-status") {
+            router.push("/programs/kk-profiling/status");
+          } else if (action === "applications") {
+            router.push("/applications");
           } else {
             void handleApplyClick();
           }

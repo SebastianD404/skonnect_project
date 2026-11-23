@@ -18,7 +18,7 @@ const statuses: Array<{
   icon: LucideIcon;
   countKey: keyof KkProfilingAdminViewCounts;
 }> = [
-  { key: "pending", label: "Pending Review", subtitle: "in queue", icon: Clock, countKey: "pendingCount" },
+  { key: "pending", label: "Pending Application", subtitle: "in queue", icon: Clock, countKey: "pendingCount" },
   { key: "returned", label: "Returned for Edits", subtitle: "awaiting youth re-upload", icon: Undo2, countKey: "returnedCount" },
   { key: "resubmitted", label: "Resubmitted", subtitle: "updated digital files", icon: RefreshCw, countKey: "resubmittedCount" },
   { key: "physical-ctc", label: "For Physical CTC", subtitle: "awaiting in-person verification", icon: FileCheck2, countKey: "physicalCtcCount" },

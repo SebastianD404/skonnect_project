@@ -10,6 +10,7 @@ import {
 } from "@/lib/kk-member-archive";
 import { AdminKKProfilingFormView } from "./AdminKKProfilingFormView";
 import type { KKProfilingRegistration } from "./types";
+import { getSkeapLifecycleState } from "@/lib/skeap-lifecycle";
 
 interface RegistrationRowActionsProps {
   registration: KKProfilingRegistration;
@@ -42,7 +43,11 @@ export function KKProfilingRowActions({ registration, onArchive, onUpdate, onSta
   const [editError, setEditError] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<KKProfilingRegistration>(registration);
   const granteeStatus = (registration.user?.grantee?.status ?? registration.skeapStatus)?.toUpperCase();
-  const isActiveGrantee = granteeStatus === "ACTIVE" || granteeStatus === "PROBATIONARY";
+  const lifecycle = getSkeapLifecycleState(
+    registration.user?.grantee?.status ?? registration.skeapStatus,
+    registration.applicationStatus,
+  );
+  const isArchiveLocked = lifecycle.lockArchive;
   const profileName = registration.user?.kkProfile ?? registration.kkProfile;
   const profileSearchQuery = [
     profileName?.lastName,
@@ -131,11 +136,11 @@ export function KKProfilingRowActions({ registration, onArchive, onUpdate, onSta
         {!onArchive ? <span className="leading-none">View</span> : null}
       </button>
       {onArchive ? (
-        isActiveGrantee ? (
+        isArchiveLocked ? (
           <button
             type="button"
             onClick={() => setArchiveBlocker({
-              granteeStatus: granteeStatus ?? "ACTIVE",
+              granteeStatus: lifecycle.label,
               searchQuery: profileSearchQuery,
             })}
             className={`group inline-flex ${cardView ? "h-9 w-9 rounded-lg" : compact ? "h-8 w-8 rounded-full" : "h-10 w-10 rounded-full"} items-center justify-center border border-slate-200 bg-slate-100 text-slate-500 transition hover:bg-slate-200`}
@@ -443,7 +448,11 @@ export function KKProfilingRowActions({ registration, onArchive, onUpdate, onSta
                       ? "This scholar’s record is in the graduated grantee archive."
                       : archiveBlocker.granteeStatus === "REVOKED" || archiveBlocker.granteeStatus === "REMOVED"
                         ? "This scholar’s record is in the revoked grantee list."
-                        : "This youth is currently an Active SKEAP Grantee. Update or close their scholarship status in Grantees before archiving their KK profile."}
+                        : archiveBlocker.granteeStatus === "Waitlisted"
+                          ? "This youth has a waitlisted SKEAP application. Complete waitlist promotion or update the application before archiving their KK profile."
+                          : archiveBlocker.granteeStatus === "Pending Application"
+                            ? "This youth has a pending SKEAP application. Finish the application review before archiving their KK profile."
+                            : "This youth is currently an Active SKEAP Scholar. Update or close their scholarship status in Grantees before archiving their KK profile."}
                   </p>
                 </div>
                 <button

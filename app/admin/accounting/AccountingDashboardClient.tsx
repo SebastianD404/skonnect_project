@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, Wallet, Search, SearchX, Inbox, Download, LoaderCircle, ChevronDown, RefreshCw, X } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Check, Wallet, Search, SearchX, Inbox, Download, RefreshCw, X } from "lucide-react";
 import type { AccountingTermOption } from "@/lib/accounting-term";
 import type { SemesterAccountingSummary } from "@/lib/accounting/semester-summary";
 import { formatDate } from "@/lib/utils";
@@ -88,11 +89,8 @@ export default function AdminAccountingClient() {
   const [recentlyConfirmedIds, setRecentlyConfirmedIds] = useState<Set<string>>(new Set());
   const [confirmedPayoutToast, setConfirmedPayoutToast] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const savedTimeoutRef = useRef<number | null>(null);
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [processingIds, setProcessingIds] = useState<Record<string, boolean>>({});
   const [disbursementCandidate, setDisbursementCandidate] = useState<Grantee | null>(null);
@@ -122,7 +120,8 @@ export default function AdminAccountingClient() {
       new Intl.NumberFormat("en-PH", {
         style: "currency",
         currency: "PHP",
-        maximumFractionDigits: 0,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
       }),
     []
   );
@@ -223,26 +222,6 @@ export default function AdminAccountingClient() {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [closeDisbursementDialog, disbursementCandidate]);
-
-  useEffect(() => {
-    if (!isExportMenuOpen) return;
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !exportMenuRef.current?.contains(event.target)) {
-        setIsExportMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsExportMenuOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isExportMenuOpen]);
 
   const filtered = useMemo(() => {
     return grantees.filter((grantee) =>
@@ -606,60 +585,6 @@ export default function AdminAccountingClient() {
     }
   }
 
-  async function handleExportReport(
-    reportLabel: string,
-    reportType: "current_view" | "master_payroll" | "pending_payouts" | "received_payouts",
-  ) {
-    if (isExporting) return;
-
-    const currentSemester = String(selectedSemester ?? "")
-      .replace(/\s*\(Current\)$/i, "")
-      .trim();
-    setIsExporting(true);
-    setErrorMessage(null);
-
-    try {
-      const params = new URLSearchParams({ semesterId: currentSemester, reportType });
-      if (reportType === "current_view") {
-        if (query.trim()) params.set("search", query.trim());
-        if (submissionFilter !== "all") params.set("submissionStatus", submissionFilter);
-        if (claimedFilter !== "all") {
-          params.set("payoutStatus", claimedFilter === "received" ? "received" : "pending");
-        }
-      } else if (reportType === "pending_payouts") {
-        params.set("payoutStatus", "pending");
-      } else if (reportType === "received_payouts") {
-        params.set("payoutStatus", "received");
-      }
-
-      const response = await fetch(`/api/admin/accounting/export?${params.toString()}`, {
-        credentials: "same-origin",
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(data?.error || `Unable to export ${reportLabel.toLowerCase()}.`);
-      }
-
-      const blob = await response.blob();
-      const objectUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const disposition = response.headers.get("Content-Disposition");
-      const filename = disposition?.match(/filename="([^"]+)"/i)?.[1]
-        ?? `SKEAP-PAYROLL-${currentSemester.replace(/[<>:"/\\|?*]/g, "_")}.xlsx`;
-      link.href = objectUrl;
-      link.download = filename;
-      link.style.display = "none";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to export payroll.");
-    } finally {
-      setIsExporting(false);
-    }
-  }
-
   async function dispatchPayoutToGrantee(id: string, retryEmail = false) {
     if (processingIds[id]) return;
     const current = grantees.find((grantee) => grantee.id === id);
@@ -741,67 +666,13 @@ export default function AdminAccountingClient() {
         </div>
 
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-          <div ref={exportMenuRef} className="relative w-full shrink-0 sm:w-auto">
-            <button
-              type="button"
-              aria-expanded={isExportMenuOpen}
-              aria-controls="accounting-export-menu"
-              disabled={isExporting}
-              onClick={() => setIsExportMenuOpen((open) => !open)}
-              aria-busy={isExporting}
-              className="flex w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F3D5C] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0D2E47] disabled:cursor-wait disabled:opacity-70 sm:min-h-[38px] sm:w-auto sm:px-3 sm:py-2 sm:text-sm"
-            >
-              {isExporting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              <span>{isExporting ? "Exporting..." : "Export Payroll"}</span>
-              <ChevronDown className={`h-4 w-4 text-slate-400 transition ${isExportMenuOpen && !isExporting ? "rotate-180" : ""} ${isExporting ? "invisible" : ""}`} />
-            </button>
-            {isExportMenuOpen ? <div id="accounting-export-menu" role="group" aria-label="Export reports" className="absolute right-0 z-30 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => {
-                  setIsExportMenuOpen(false);
-                  void handleExportReport("current view", "current_view");
-                }}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                Export Current View
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => {
-                  setIsExportMenuOpen(false);
-                  void handleExportReport("master payroll", "master_payroll");
-                }}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                Master Payroll (All)
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => {
-                  setIsExportMenuOpen(false);
-                  void handleExportReport("pending payouts report", "pending_payouts");
-                }}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                Pending Payouts
-              </button>
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() => {
-                  setIsExportMenuOpen(false);
-                  void handleExportReport("disbursed payouts report", "received_payouts");
-                }}
-                className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                Disbursed Payouts
-              </button>
-            </div> : null}
-          </div>
+          <Link
+            href="/admin/reports"
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Financial Reports
+          </Link>
 
           <div className="w-full shrink-0 sm:w-auto">
             <label className="sr-only">Semester</label>

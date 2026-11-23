@@ -73,7 +73,8 @@ export async function dispatchPayout({
     const amount = new Intl.NumberFormat("en-PH", {
       style: "currency",
       currency: "PHP",
-      maximumFractionDigits: 0,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(payout.amount);
     await tx.notification.upsert({
       where: {

@@ -2,6 +2,7 @@ export interface KKProfilingRegistration {
   id: string;
   userId?: string | null;
   skeapStatus?: string | null;
+  applicationStatus?: string | null;
   user?: {
     fullName?: string | null;
     email?: string | null;
@@ -61,6 +62,7 @@ export interface KKProfilingRegistration {
   duplicateFlag?: string | null;
   duplicateNote?: string | null;
   requiresManualReview?: boolean;
+  needsManualReview?: boolean;
   submittedAt: string | Date;
   kkProfile?: {
     fullName: string;

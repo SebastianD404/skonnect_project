@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureProfile } from "@/lib/auth";
 import { logAuditEvent } from "@/lib/audit/logger";
+import { buildAccountingPayrollWorkbook } from "@/lib/accounting/payroll-workbook";
 import {
   buildReportDataset,
   isReportKey,
@@ -65,10 +66,33 @@ export async function GET(request: NextRequest) {
   try {
     const dataset = await buildReportDataset(reportKey, filters);
     const generatedAt = new Date();
-    const workbook = buildOfficialSkWorkbook(dataset, {
-      generatedAt,
-      subtitle: getReportSubtitle(reportKey, filters, dataset.note),
-    });
+    const payrollReportType = reportKey === "cash_disbursement_receipts"
+      ? "disbursed"
+      : reportKey === "unclaimed_allowances"
+        ? "unclaimed"
+        : reportKey === "skeap_financial"
+          ? "masterlist"
+          : null;
+    const workbook = payrollReportType
+      ? await buildAccountingPayrollWorkbook({
+          reportType: payrollReportType,
+          semesterLabel: dataset.semesterLabel ?? filters.semester ?? "Semester not specified",
+          summary: {
+            allocatedBudget: dataset.allocatedBudget,
+            totalDisbursed: dataset.totalDisbursed,
+            totalUnclaimed: dataset.totalUnclaimedAmount,
+            fundLeft: dataset.fundLeft,
+          },
+          rows: dataset.rows.map((row) => ({
+            name: row.name,
+            position: row.position,
+            amount: row.total ?? row.netAmountDue ?? row.incentiveA,
+          })),
+        })
+      : buildOfficialSkWorkbook(dataset, {
+          generatedAt,
+          subtitle: getReportSubtitle(reportKey, filters, dataset.note),
+        });
 
     logAuditEvent({
       actorId: admin.id,

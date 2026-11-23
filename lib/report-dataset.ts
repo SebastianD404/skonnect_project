@@ -58,9 +58,10 @@ export type ReportDataset = {
   totalRecipients?: number;
   allocatedBudget?: number | null;
   totalDisbursed?: number;
+  totalUnclaimedAmount?: number;
   fundLeft?: number | null;
   unclaimedCount?: number;
-  totalUnclaimedAmount?: number;
+  semesterLabel?: string;
   grandTotalRow?: ReportRow;
   note?: string;
 };
@@ -171,11 +172,11 @@ const PAYROLL_COLUMNS: ReportColumn[] = [
   { header: "No.", key: "no", width: 8 },
   { header: "Name", key: "name", width: 30 },
   { header: "Position", key: "position", width: 18 },
-  { header: "Incentives", key: "incentiveA", width: 16 },
-  { header: "Incentives", key: "incentiveB", width: 16 },
-  { header: "Incentives", key: "incentiveC", width: 16 },
-  { header: "Total", key: "total", width: 16 },
-  { header: "Net Amount Due", key: "netAmountDue", width: 20 },
+  { header: "Incentives", key: "incentiveA", width: 16, numFmt: '"₱"#,##0.00' },
+  { header: "Incentives", key: "incentiveB", width: 16, numFmt: '"₱"#,##0.00' },
+  { header: "Incentives", key: "incentiveC", width: 16, numFmt: '"₱"#,##0.00' },
+  { header: "Total", key: "total", width: 16, numFmt: '"₱"#,##0.00' },
+  { header: "Net Amount Due", key: "netAmountDue", width: 20, numFmt: '"₱"#,##0.00' },
   { header: "Signature of Recipient", key: "signature", width: 28 },
 ];
 
@@ -783,7 +784,7 @@ async function buildGraduatedDataset(filters: Record<string, string>): Promise<R
     yearLevel: record.yearLevel,
     dateEnrolled: record.dateEnrolled,
     endDate: record.endDate,
-    remarks: record.remarks ?? "",
+    remarks: record.remarks?.trim() || "—",
   }));
   return {
     title: TITLES.graduated_scholars,
@@ -960,13 +961,12 @@ async function buildFinancialDataset(
           signature: null,
         };
       });
-  const totalDisbursed = reportType === "master_payroll"
-    ? rows.reduce((total, row) => total + Number(row.total ?? 0), 0)
-    : accountingSummary.totalDisbursed;
+  const totalPayrollAmount = rows.reduce((total, row) => total + Number(row.total ?? 0), 0);
   const allocatedBudget = accountingSummary.allocatedBudget;
   const totalUnclaimedAmount = accountingSummary.totalUnclaimed;
   const fundLeft = accountingSummary.fundLeft;
   const totalRecipients = accountingSummary.disbursedCount;
+  const totalDisbursed = accountingSummary.totalDisbursed;
   const financialSummary = reportType === "received_payouts"
     ? [
         { label: "Total Recipients", value: totalRecipients },
@@ -984,7 +984,9 @@ async function buildFinancialDataset(
     : null;
   const grandTotalAmount = reportType === "unclaimed_payouts"
     ? totalUnclaimedAmount
-    : totalDisbursed;
+    : reportType === "received_payouts"
+      ? totalDisbursed
+      : totalPayrollAmount;
   return {
     title: TITLES[reportKey],
     columns: PAYROLL_COLUMNS,
@@ -992,23 +994,19 @@ async function buildFinancialDataset(
     summary: financialSummary ?? summary(
       rows.length,
       {
-        label: reportKey === "skeap_financial" ? "Total Payroll Amount" : "Total Disbursed Amount",
-        value: totalDisbursed,
+        label: "Total Payroll Amount",
+        value: totalPayrollAmount,
       },
       { label: "Semester", value: semester },
     ),
     totalCount: rows.length,
-    ...(reportType === "received_payouts"
-      ? { totalRecipients, allocatedBudget, totalDisbursed, fundLeft }
-      : {}),
-    ...(reportType === "unclaimed_payouts"
-      ? {
-          unclaimedCount: accountingSummary.unclaimedCount,
-          totalUnclaimedAmount,
-          allocatedBudget,
-          fundLeft,
-        }
-      : {}),
+    totalRecipients,
+    allocatedBudget,
+    totalDisbursed,
+    totalUnclaimedAmount,
+    unclaimedCount: accountingSummary.unclaimedCount,
+    fundLeft,
+    semesterLabel: semester,
     grandTotalRow: {
       no: null,
       name: "TOTAL",

@@ -28,10 +28,14 @@ export default function HeroCtaButton({
 }: HeroCtaButtonProps) {
   if (isLoading) {
     return (
-      <span
-        aria-label="Loading application options"
-        className="h-12 w-48 animate-pulse rounded-full bg-slate-200/80"
-      />
+      <>
+        <span className="sr-only" role="status">Loading application options</span>
+        <span aria-hidden="true" className="h-12 w-[232px] animate-pulse rounded-2xl bg-slate-200/80" />
+        <span
+          aria-hidden="true"
+          className="h-12 w-[232px] animate-pulse rounded-2xl border-2 border-slate-200 bg-white/60"
+        />
+      </>
     );
   }
 

@@ -249,7 +249,10 @@ function getKkProfilingWhere(status?: string, id?: string) {
   const conditions: Prisma.Sql[] = [];
   const normalizedStatus = status?.trim().toLowerCase().replace(/_/g, "-");
   if (normalizedStatus === "pending") {
-    conditions.push(Prisma.sql`LOWER(TRIM("status")) IN ('pending', 'pending review', 'manual review')`);
+    conditions.push(Prisma.sql`(
+      LOWER(REPLACE(TRIM("status"), '_', ' ')) IN ('pending', 'pending review', 'manual review', 'under review')
+      OR "requiresManualReview" = TRUE
+    )`);
   } else if (normalizedStatus === "returned") {
     conditions.push(Prisma.sql`LOWER(TRIM("status")) = 'returned'`);
   } else if (normalizedStatus === "resubmitted") {
@@ -269,7 +272,8 @@ export async function getKkProfilingAdminViewCounts(): Promise<KkProfilingAdminV
   const rows = await prisma.$queryRaw<KkProfilingAdminViewCounts[]>(Prisma.sql`
     SELECT
       COUNT(*) FILTER (
-        WHERE LOWER(TRIM("status")) IN ('pending', 'pending review', 'manual review')
+        WHERE LOWER(REPLACE(TRIM("status"), '_', ' ')) IN ('pending', 'pending review', 'manual review', 'under review')
+          OR "requiresManualReview" = TRUE
       )::INTEGER AS "pendingCount",
       COUNT(*) FILTER (
         WHERE LOWER(TRIM("status")) = 'returned'

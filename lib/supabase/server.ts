@@ -1,9 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { isAuthSessionMissingError, isRefreshTokenMissingError } from "./auth-errors";
+import {
+  isAuthSessionMissingError,
+  isRefreshTokenMissingError,
+} from "./auth-errors";
 import { getSessionCookieOptions, REMEMBER_SESSION_COOKIE } from "./remember-cookie";
 
-export { isAuthSessionMissingError, isRefreshTokenMissingError } from "./auth-errors";
+export {
+  isAuthRetryableFetchError,
+  isAuthSessionMissingError,
+  isRefreshTokenMissingError,
+} from "./auth-errors";
 
 export async function createClient(options: { rememberMe?: boolean } = {}) {
   const cookieStore = await cookies();

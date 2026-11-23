@@ -271,7 +271,6 @@ type SkeapSubmissionGuardInput = {
   age: number;
   registeredVoter: boolean;
   parentGuardianRegisteredVoter: boolean;
-  parentGuardianVoterFullName: string;
   uploadedFiles: Record<string, { url?: string }> | null;
 };
 
@@ -279,7 +278,6 @@ export function getSkeapSubmissionGuardError({
   age,
   registeredVoter,
   parentGuardianRegisteredVoter,
-  parentGuardianVoterFullName,
   uploadedFiles,
 }: SkeapSubmissionGuardInput): string | null {
   if (age >= 18 && !registeredVoter) return VOTER_ELIGIBILITY_ERROR;
@@ -287,9 +285,6 @@ export function getSkeapSubmissionGuardError({
   if (age < 18 && !registeredVoter) {
     if (!parentGuardianRegisteredVoter) {
       return "A parent or legal guardian must be a duly registered voter of Barangay Pico.";
-    }
-    if (parentGuardianVoterFullName.trim().length < 3) {
-      return "Enter the registered parent or legal guardian's full name (at least 3 characters).";
     }
   }
 

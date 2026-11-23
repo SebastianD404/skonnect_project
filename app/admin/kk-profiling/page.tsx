@@ -20,10 +20,12 @@ function toKKProfilingRegistration(
     duplicateFlag: string | null;
     duplicateNote: string | null;
   },
+  applicationStatus?: string | null,
 ): KKProfilingRegistration {
   return {
     ...row,
     reviewStatus: row.status,
+    applicationStatus: applicationStatus ?? null,
     duplicateFlag: duplicateInfo?.duplicateFlag ?? null,
     duplicateNote: duplicateInfo?.duplicateNote ?? null,
     user: {
@@ -89,13 +91,27 @@ export default async function AdminKKProfilingPage({ searchParams }: { searchPar
         },
       })
     : [];
+  const skeapApplications = userIds.length
+    ? await prisma.skeapApplication.findMany({
+        where: { userId: { in: userIds } },
+        orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+        select: { userId: true, status: true },
+      })
+    : [];
   const duplicateInfoByUserId = new Map(
     usersWithKkProfiles.map((user) => [user.id, user.kkProfile]),
   );
+  const applicationStatusByUserId = new Map<string, string>();
+  for (const application of skeapApplications) {
+    if (!applicationStatusByUserId.has(application.userId)) {
+      applicationStatusByUserId.set(application.userId, application.status);
+    }
+  }
   const withDuplicateInfo = (row: KkProfilingAdminViewRow) =>
     toKKProfilingRegistration(
       row,
       row.userId ? duplicateInfoByUserId.get(row.userId) ?? undefined : undefined,
+      row.userId ? applicationStatusByUserId.get(row.userId) ?? null : null,
     );
   const registrations = rows.map(withDuplicateInfo);
   const focusedRegistrations = focusedRows.map(withDuplicateInfo);

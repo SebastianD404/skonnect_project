@@ -14,6 +14,7 @@ import {
   DocumentUploadCard,
   type DocumentOCRKey,
   type DocumentOCRState,
+  type DocumentVerificationState,
 } from "@/app/components/DocumentOCRValidationExample";
 import FormFieldLabel from "@/app/components/FormFieldLabel";
 import { getOcrNameVerificationStatus } from "@/lib/ocrNameVerification";
@@ -230,10 +231,19 @@ export default function KKProfilingForm({
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [idFiles, setIdFiles] = useState<Partial<Record<ProfilingDocumentKey, File | null>>>({});
+  const [documentVerificationState, setDocumentVerificationState] = useState<
+    Record<ProfilingDocumentKey, DocumentVerificationState>
+  >({
+    photo: { status: "idle", errorMessage: null },
+    birthCertificate: { status: "idle", errorMessage: null },
+    front: { status: "idle", errorMessage: null },
+    back: { status: "idle", errorMessage: null },
+    residency: { status: "idle", errorMessage: null },
+  });
   const [idHashCheckStatus, setIdHashCheckStatus] = useState<
-    "idle" | "checking" | "verified" | "duplicate" | "error"
+    "idle" | "checking" | "verified" | "duplicate" | "error" | "unavailable"
   >("idle");
-  const [idHashCheckError, setIdHashCheckError] = useState<string | null>(null);
+  const [frontIdError, setFrontIdError] = useState<string | null>(null);
   const idHashCheckGenerationRef = useRef(0);
   const [successRedirectTo, setSuccessRedirectTo] = useState(
     isFromSkeap ? "/youth/skeap/apply" : "/youth/dashboard",
@@ -256,8 +266,16 @@ export default function KKProfilingForm({
       state.status === "error" &&
       ["INVALID_IMAGE", "FILE_TOO_LARGE", "INVALID_FILE_FORMAT"].includes(state.errorCode ?? ""),
   );
+  const isDocumentScanning = Object.values(documentVerificationState).some(
+    (state) => state.status === "scanning",
+  );
+  const firstInvalidDocument = (
+    ["photo", "birthCertificate", "front", "back", "residency"] as ProfilingDocumentKey[]
+  ).find((key) => documentVerificationState[key].status === "error");
+  const hasDocumentError = Boolean(firstInvalidDocument);
   const manualReviewAvailable =
     !hasHardDocumentError &&
+    !hasDocumentError &&
     (Object.values(failedOcrAttempts).some((attempts) => attempts >= 3) ||
       Object.values(ocrValidationState).some((state) => state.manualReviewRequired));
   const frontNameVerificationStatus =
@@ -270,6 +288,11 @@ export default function KKProfilingForm({
             ocrValidationState.front.text ?? "",
           )
       : null;
+  const frontVerificationError =
+    frontIdError ??
+    (frontNameVerificationStatus === "name_mismatch"
+      ? "Name on Front ID doesn't match your profile."
+      : null);
   useEffect(() => {
     if (validationErrorField) {
       const target = document.getElementById(`kk-profile-${validationErrorField}`);
@@ -620,7 +643,7 @@ export default function KKProfilingForm({
 
     if (field !== "front") return;
     const generation = ++idHashCheckGenerationRef.current;
-    setIdHashCheckError(null);
+    setFrontIdError(null);
     if (!file) {
       setIdHashCheckStatus("idle");
       return;
@@ -640,33 +663,47 @@ export default function KKProfilingForm({
           body: JSON.stringify({ hash }),
         });
         const result: unknown = await response.json();
-        if (!response.ok || typeof result !== "object" || result === null) {
-          throw new Error("Unable to verify this ID document right now. Please try again.");
+        if (!response.ok) {
+          const responseError =
+            typeof result === "object" &&
+            result !== null &&
+            "error" in result &&
+            typeof result.error === "string"
+              ? result.error
+              : `HTTP ${response.status}`;
+          if ([401, 403, 404].includes(response.status)) {
+            if (generation !== idHashCheckGenerationRef.current) return;
+            console.warn(
+              `KK profiling ID uniqueness check rejected (${response.status}): ${responseError}`,
+            );
+            setIdHashCheckStatus("error");
+            setFrontIdError("Could not verify ID. Please try again.");
+            return;
+          }
+          throw new Error(`ID uniqueness check failed (${response.status}): ${responseError}`);
+        }
+        if (typeof result !== "object" || result === null) {
+          throw new Error("ID uniqueness check returned an invalid response.");
         }
         const payload = result as { isDuplicate?: unknown };
         if (generation !== idHashCheckGenerationRef.current) return;
         if (payload.isDuplicate === true) {
           setIdHashCheckStatus("duplicate");
-          setIdHashCheckError(
-            "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
-          );
+          setFrontIdError("This ID was already submitted under another account. Upload your own valid ID.");
           void saveProfilingFile("front", null).catch((error) =>
             console.warn("Unable to remove duplicate KK profiling document", error),
           );
-          setIdFiles((current) => ({ ...current, front: null }));
           return;
         }
         if (payload.isDuplicate !== false) {
-          throw new Error("Unable to verify this ID document right now. Please try again.");
+          throw new Error("ID uniqueness check returned an invalid result.");
         }
         setIdHashCheckStatus("verified");
       } catch (error) {
         if (generation !== idHashCheckGenerationRef.current) return;
-        console.error("KK profiling ID uniqueness check failed", error);
-        setIdHashCheckStatus("error");
-        setIdHashCheckError(
-          "Unable to verify this ID document right now. Please try again.",
-        );
+        console.warn("KK profiling ID uniqueness check failed; submission will recheck it.", error);
+        setIdHashCheckStatus("unavailable");
+        setFrontIdError("Could not verify ID. Please try again.");
       }
     })();
   }
@@ -689,6 +726,13 @@ export default function KKProfilingForm({
 
   function updateOcrDocumentState(key: DocumentOCRKey, state: DocumentOCRState) {
     setOcrValidationState((current) => ({ ...current, [key]: state }));
+  }
+
+  function updateDocumentVerificationState(
+    key: ProfilingDocumentKey,
+    state: DocumentVerificationState,
+  ) {
+    setDocumentVerificationState((current) => ({ ...current, [key]: state }));
   }
 
   async function handleTriggerMagicLink(email: string) {
@@ -728,33 +772,32 @@ export default function KKProfilingForm({
         message: "Please wait while we verify your ID document.",
       };
     }
-    if (idHashCheckStatus === "duplicate" || idHashCheckStatus === "error") {
-      return {
-        label: "Valid ID (Front and Back)",
-        message: idHashCheckError ?? "Please upload a different valid ID.",
-      };
-    }
-
     if (hasHardDocumentError) {
       return {
         label: "Documents",
-        message: "Please replace the blank, damaged, unsupported, or oversized document before submitting.",
+        message: "Replace the invalid document before submitting.",
       };
     }
-    if (!idFiles.front || !idFiles.back) {
-      return { label: "Valid ID (Front and Back)", message: "Please upload both sides of your valid ID." };
+    if (!idFiles.front) {
+      return { label: "Valid ID (Front)", message: "Upload the front side of a valid ID." };
+    }
+    if (!idFiles.back) {
+      return { label: "Valid ID (Back)", message: "Upload the back side of a valid ID." };
     }
 
     if (!idFiles.residency) {
-      return { label: "Certificate of Residency", message: "Please upload your Certificate of Residency." };
+      return {
+        label: "Certificate of Residency",
+        message: "Upload a Barangay Pico Certificate of Residency.",
+      };
     }
 
     if (!idFiles.photo) {
-      return { label: "Profile Picture", message: "Please upload your 2x2 ID picture." };
+      return { label: "Profile Picture", message: "Upload a clear 2x2 ID photo." };
     }
 
     if (!idFiles.birthCertificate) {
-      return { label: "Birth Certificate", message: "Please upload your Birth Certificate." };
+      return { label: "Birth Certificate", message: "Upload a valid Birth Certificate." };
     }
 
     if (!areDocumentsReady && !manualReview) {
@@ -780,6 +823,32 @@ export default function KKProfilingForm({
     setAccountExistsFallback(false);
     setMagicLinkSent(false);
     setValidationErrorField(null);
+
+    if (isDocumentScanning) {
+      setMessage("Please wait until document scanning is complete.");
+      return;
+    }
+    if (
+      idHashCheckStatus === "checking" ||
+      idHashCheckStatus === "duplicate" ||
+      idHashCheckStatus === "error"
+    ) {
+      document.getElementById("kk-document-front")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      return;
+    }
+    if (firstInvalidDocument) {
+      setMessage(
+        `${documentVerificationState[firstInvalidDocument].errorMessage ?? "Please upload a valid document."} Replace the invalid file before submitting.`,
+      );
+      document.getElementById(`kk-document-${firstInvalidDocument}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      return;
+    }
 
     const errors = getFieldValidationErrors();
     setFieldErrors(errors);
@@ -940,6 +1009,13 @@ export default function KKProfilingForm({
           front: null,
           back: null,
           residency: null,
+        });
+        setDocumentVerificationState({
+          photo: { status: "idle", errorMessage: null },
+          birthCertificate: { status: "idle", errorMessage: null },
+          front: { status: "idle", errorMessage: null },
+          back: { status: "idle", errorMessage: null },
+          residency: { status: "idle", errorMessage: null },
         });
         setFailedOcrAttempts({ frontId: 0, backId: 0, certResidency: 0 });
         setOcrValidationState({
@@ -1428,6 +1504,7 @@ export default function KKProfilingForm({
 
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
             <DocumentUploadCard
+              cardId="kk-document-photo"
               title="Profile Picture (2x2)"
               required
               acceptedFormats="JPG/JFIF, PNG, WebP"
@@ -1436,8 +1513,10 @@ export default function KKProfilingForm({
               ocrStrategy="none"
               initialFile={idFiles.photo ?? null}
               onUpload={(file) => handleIdFileChange("photo", file)}
+              onVerificationStateChange={(state) => updateDocumentVerificationState("photo", state)}
             />
             <DocumentUploadCard
+              cardId="kk-document-birthCertificate"
               title="Birth Certificate"
               required
               acceptedFormats="PDF, JPG/JFIF, PNG, WebP"
@@ -1447,6 +1526,7 @@ export default function KKProfilingForm({
               helperText="Used to legally verify the 15-30 age requirement."
               initialFile={idFiles.birthCertificate ?? null}
               onUpload={(file) => handleIdFileChange("birthCertificate", file)}
+              onVerificationStateChange={(state) => updateDocumentVerificationState("birthCertificate", state)}
             />
             <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-3">
               <div className="mb-2">
@@ -1459,6 +1539,7 @@ export default function KKProfilingForm({
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <DocumentUploadCard
+                  cardId="kk-document-front"
                   title="Front"
                   required
                   acceptedFormats="JPG/JFIF, PNG, WebP"
@@ -1470,11 +1551,14 @@ export default function KKProfilingForm({
                   firstName={form.firstName}
                   middleInitial={form.middleInitial}
                   lastName={form.lastName}
+                  verificationError={frontVerificationError}
                   onUpload={(file) => handleIdFileChange("front", file)}
                   onOcrStateChange={(state) => updateOcrDocumentState("front", state)}
+                  onVerificationStateChange={(state) => updateDocumentVerificationState("front", state)}
                   onFailedOcrAttempt={() => recordFailedOcrAttempt("front")}
                 />
                 <DocumentUploadCard
+                  cardId="kk-document-back"
                   title="Back"
                   required
                   acceptedFormats="JPG/JFIF, PNG, WebP"
@@ -1488,29 +1572,18 @@ export default function KKProfilingForm({
                   lastName={form.lastName}
                   onUpload={(file) => handleIdFileChange("back", file)}
                   onOcrStateChange={(state) => updateOcrDocumentState("back", state)}
+                  onVerificationStateChange={(state) => updateDocumentVerificationState("back", state)}
                   onFailedOcrAttempt={() => recordFailedOcrAttempt("back")}
                 />
               </div>
-              {frontNameVerificationStatus === "name_mismatch" ? (
-                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900" role="alert">
-                  Name on Front ID doesn&apos;t match {form.firstName.trim()} {form.lastName.trim()}. Please re-upload your own valid ID with a matching name.
-                </p>
-              ) : null}
               {idHashCheckStatus === "checking" ? (
                 <p className="mt-2 text-xs text-slate-500" role="status">
                   Verifying document uniqueness...
                 </p>
               ) : null}
-              {idHashCheckError ? (
-                <p
-                  className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-800"
-                  role="alert"
-                >
-                  {idHashCheckError}
-                </p>
-              ) : null}
             </div>
             <DocumentUploadCard
+              cardId="kk-document-residency"
               title="Certificate of Residency"
               required
               acceptedFormats="PDF, JPG/JFIF, PNG, WebP"
@@ -1524,6 +1597,7 @@ export default function KKProfilingForm({
               lastName={form.lastName}
               onUpload={(file) => handleIdFileChange("residency", file)}
               onOcrStateChange={(state) => updateOcrDocumentState("residency", state)}
+              onVerificationStateChange={(state) => updateDocumentVerificationState("residency", state)}
               onFailedOcrAttempt={() => recordFailedOcrAttempt("residency")}
             />
           </div>
@@ -1637,15 +1711,22 @@ export default function KKProfilingForm({
             type="submit"
             disabled={
               submitting ||
-              Boolean(emailError) ||
-              idHashCheckStatus === "checking" ||
-              idHashCheckStatus === "duplicate" ||
-              idHashCheckStatus === "error" ||
-              (!areDocumentsReady && !manualReviewAvailable)
+              isDocumentScanning ||
+              (!hasDocumentError && (
+                Boolean(emailError) ||
+                idHashCheckStatus === "checking" ||
+                idHashCheckStatus === "duplicate" ||
+                idHashCheckStatus === "error" ||
+                (!areDocumentsReady && !manualReviewAvailable)
+              ))
             }
-            className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl bg-slate-800 px-6 text-sm font-semibold text-white shadow-sm transition-all hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-800 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl bg-slate-800 px-6 text-sm font-semibold text-white shadow-sm transition-all hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-800 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Submitting..." : manualReviewAvailable ? "Submit Anyway" : "Submit"}
+            {submitting
+              ? "Submitting..."
+              : manualReviewAvailable && !isDocumentScanning
+                ? "Submit Anyway"
+                : "Submit"}
           </button>
         </div>
       </div>

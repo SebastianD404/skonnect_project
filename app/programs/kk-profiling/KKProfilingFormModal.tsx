@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
-import { CheckCircle2, Eye, FileText, LoaderCircle, Upload, X } from "lucide-react";
+import { Eye, FileText, LoaderCircle, Upload, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { OFFICIAL_SITIOS } from "@/lib/kk";
@@ -69,11 +69,14 @@ type Props = {
 
 type UnifiedDocumentDropzoneProps = {
   title: string;
-  documentType: "front_id" | "back_id" | "certificate";
+  documentType?: "front_id" | "back_id" | "certificate";
   existingUrl?: string | null;
   selectedFile?: File | null;
   accept: string;
   helper: string;
+  heightClassName?: string;
+  statusMessage?: string | null;
+  statusMessageRole?: "alert" | "status";
   firstName?: string;
   lastName?: string;
   middleInitial?: string;
@@ -83,51 +86,36 @@ type UnifiedDocumentDropzoneProps = {
 
 type DocumentValidationStatus = "idle" | "scanning" | "success" | "needs_review" | "error";
 
-type SimpleDocumentReplacementProps = {
-  title: string;
-  existingUrl?: string | null;
-  selectedFile?: File | null;
-  accept: string;
-  helper: string;
-  onFileChange: (file: File | null) => void;
-};
+function resolveDocumentPreviewUrl(value?: string | null) {
+  const storedValue = value?.trim();
+  if (!storedValue) return null;
+  if (/^https?:\/\//i.test(storedValue)) return storedValue;
 
-function SimpleDocumentReplacement({
-  title,
-  existingUrl,
-  selectedFile,
-  accept,
-  helper,
-  onFileChange,
-}: SimpleDocumentReplacementProps) {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4">
-      <FormFieldLabel required className="font-semibold text-slate-900">{title}</FormFieldLabel>
-      <span className="text-xs text-slate-500">{helper}</span>
-      {existingUrl ? (
-        <a
-          href={existingUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="text-sm font-medium text-blue-700 underline"
-          onClick={(event) => event.stopPropagation()}
-        >
-          View document currently on file
-        </a>
-      ) : (
-        <span className="text-xs font-medium text-amber-700">No document on file — upload is required.</span>
-      )}
-      <input
-        type="file"
-        accept={accept}
-        aria-label={`Replace ${title}`}
-        aria-required="true"
-        onChange={(event) => onFileChange(event.currentTarget.files?.[0] ?? null)}
-        className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-slate-700"
-      />
-      {selectedFile ? <span className="truncate text-xs text-emerald-700">{selectedFile.name}</span> : null}
-    </div>
-  );
+  const cleanPath = storedValue.split(/[?#]/, 1)[0].replace(/^\/+/, "");
+  const segments = cleanPath.split("/").filter(Boolean);
+  const isPrivateDocumentUrl =
+    segments[0] === "api" && segments[1] === "private-documents";
+  const isPrivateDocumentPath = [
+    "kk-verification",
+    "skeap-applications",
+    "grantee-clearances",
+  ].includes(segments[0]);
+  const pathSegments = isPrivateDocumentUrl ? segments.slice(2) : segments;
+
+  if (!isPrivateDocumentUrl && !isPrivateDocumentPath) {
+    return storedValue.startsWith("/api/") ? storedValue : null;
+  }
+  if (pathSegments.length < 3) return null;
+
+  try {
+    const decodedSegments = pathSegments.map((segment) => decodeURIComponent(segment));
+    if (decodedSegments.some((segment) => !segment || segment === "." || segment === ".." || /[\\/]/.test(segment))) {
+      return null;
+    }
+    return `/api/private-documents/${decodedSegments.map(encodeURIComponent).join("/")}`;
+  } catch {
+    return null;
+  }
 }
 
 function UnifiedDocumentDropzone({
@@ -137,6 +125,9 @@ function UnifiedDocumentDropzone({
   selectedFile,
   accept,
   helper,
+  heightClassName = "h-full min-h-[12rem]",
+  statusMessage,
+  statusMessageRole = "status",
   firstName,
   lastName,
   middleInitial,
@@ -153,8 +144,15 @@ function UnifiedDocumentDropzone({
   const selectedFileUrl = useMemo(() => {
     return selectedFile ? URL.createObjectURL(selectedFile) : null;
   }, [selectedFile]);
-  const previewUrl = selectedFileUrl ?? existingUrl;
+  const resolvedExistingUrl = resolveDocumentPreviewUrl(existingUrl);
+  const previewUrl = selectedFileUrl ?? resolvedExistingUrl;
   const [failedPreviewUrl, setFailedPreviewUrl] = useState<string | null>(null);
+  const cleanUrl = (resolvedExistingUrl ?? "").split("?")[0].toLowerCase();
+  const isPdf = selectedFile
+    ? selectedFile.type.toLowerCase() === "application/pdf" ||
+      selectedFile.name.toLowerCase().endsWith(".pdf")
+    : cleanUrl.endsWith(".pdf");
+  const isDocumentFallback = isPdf || Boolean(previewUrl && failedPreviewUrl === previewUrl);
 
   useEffect(() => {
     return () => {
@@ -183,18 +181,22 @@ function UnifiedDocumentDropzone({
     const fileType = file?.type.toLowerCase() ?? "";
     const isJfif = Boolean(file && /\.jfif$/i.test(file.name)) &&
       (!fileType || fileType === "application/octet-stream" || fileType === "image/jfif" || fileType === "image/jpeg");
-    if (file && !["image/jpeg", "image/jfif", "image/png", "image/webp"].includes(fileType) && !isJfif) {
+    const acceptedTypes = accept.split(",").map((type) => type.trim().toLowerCase());
+    const isAccepted = acceptedTypes.some((type) =>
+      type.startsWith(".")
+        ? Boolean(file && file.name.toLowerCase().endsWith(type))
+        : fileType === type,
+    );
+    if (file && !isAccepted && !isJfif) {
       if (inputRef.current) inputRef.current.value = "";
-      onFileChange(null);
       setValidationStatus("error");
-      setValidationMessage("Please upload a JPG/JFIF, PNG, or WebP image.");
+      setValidationMessage("Unsupported file format.");
       return;
     }
     if (file && (file.size === 0 || file.size > 10 * 1024 * 1024)) {
       if (inputRef.current) inputRef.current.value = "";
-      onFileChange(null);
       setValidationStatus("error");
-      setValidationMessage("ID images must be greater than 0 bytes and no larger than 10 MB.");
+      setValidationMessage("File must be 10 MB or smaller.");
       return;
     }
 
@@ -203,6 +205,20 @@ function UnifiedDocumentDropzone({
 
     if (!file) {
       setValidationStatus("idle");
+      return;
+    }
+
+    if (!documentType) {
+      setValidationStatus("success");
+      return;
+    }
+
+    if (
+      (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) &&
+      documentType === "certificate"
+    ) {
+      setValidationStatus("needs_review");
+      setValidationMessage("PDF selected; document review is required.");
       return;
     }
 
@@ -243,181 +259,145 @@ function UnifiedDocumentDropzone({
     void scanSelectedFile(null);
   };
 
-  const statusBadge = validationStatus === "success"
-    ? <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700">VERIFIED</span>
-    : validationStatus === "needs_review"
-    ? <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-700">FOR VERIFICATION</span>
-    : validationStatus === "error"
-    ? <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-rose-700">REVIEW REQUIRED</span>
-    : validationStatus === "idle" && hasExistingFile
-    ? <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-600">ON FILE</span>
-    : <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-700">PENDING SCAN</span>;
+  const badgeLabel = validationStatus === "error"
+    ? "Invalid Document"
+    : hasSelectedFile
+      ? "New File"
+      : hasExistingFile
+        ? "On File"
+        : "Required";
+  const badgeClassName = validationStatus === "error"
+    ? "border border-rose-200 bg-rose-50 text-rose-700"
+    : hasSelectedFile
+      ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+      : hasExistingFile
+        ? "border border-sky-200 bg-sky-50 text-sky-800"
+        : "border border-slate-200 bg-slate-100 text-slate-700";
+  const caption = validationStatus === "error" && validationMessage
+    ? validationMessage
+    : validationStatus === "scanning"
+      ? "Scanning document with OCR..."
+      : validationStatus === "needs_review" && validationMessage
+        ? validationMessage
+        : statusMessage;
+  const captionRole = validationStatus === "error" && validationMessage
+    ? "alert"
+    : validationStatus === "scanning" || validationStatus === "needs_review"
+      ? "status"
+      : statusMessageRole;
+  const displayCaption = caption
+    ?? (previewUrl && failedPreviewUrl === previewUrl
+      ? "Preview unavailable"
+      : !previewUrl
+        ? hasExistingFile
+          ? "Preview unavailable"
+          : helper
+        : null);
 
   return (
     <div
-      role="button"
-      tabIndex={0}
       aria-busy={isPickingFile}
-      onClick={openFilePicker}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openFilePicker();
-        }
-      }}
       onDragOver={(event) => event.preventDefault()}
       onDrop={handleDrop}
-      className={`flex h-full min-h-64 cursor-pointer flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-        hasSelectedFile
-          ? "border-blue-500 bg-blue-50"
-          : hasExistingFile
-          ? "border-slate-200 bg-slate-50"
-          : "border-2 border-dashed border-slate-300 bg-slate-50 hover:border-blue-400 hover:bg-slate-100"
+      className={`group relative flex ${heightClassName} flex-col items-center justify-center overflow-hidden rounded-xl border border-slate-200 px-3 py-4 text-center ${
+        isDocumentFallback ? "bg-slate-800" : "bg-slate-700"
       }`}
     >
-      <div className="mb-3 flex min-h-[3rem] items-start justify-between">
-        <FormFieldLabel required className="font-semibold text-slate-900">{title}</FormFieldLabel>
-        {statusBadge}
-      </div>
-
-      {hasSelectedFile || hasExistingFile ? (
-        <>
-          <div className="group relative mb-3 flex h-36 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-            {previewUrl && failedPreviewUrl !== previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="Document preview"
-                className="h-full w-full object-cover"
-                onError={() => setFailedPreviewUrl(previewUrl)}
-              />
-            ) : previewUrl ? (
-              <FileText className="h-12 w-12 text-slate-400" aria-label="Document preview unavailable" />
-            ) : (
-              <span className="text-xs font-semibold uppercase tracking-widest text-slate-400/80">SCAN PREVIEW</span>
-            )}
-            {validationStatus === "scanning" ? (
-              <div className="absolute inset-0 flex items-center justify-center gap-2 bg-slate-900/55 text-sm font-medium text-white">
-                <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
-                Scanning document with OCR...
-              </div>
-            ) : null}
-            {previewUrl && failedPreviewUrl !== previewUrl ? (
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                onClick={(event) => event.stopPropagation()}
-                className="absolute inset-0 flex items-center justify-center rounded-lg bg-slate-900/40 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100 focus:opacity-100"
-              >
-                <span className="flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-medium text-slate-900 shadow-lg transition-colors hover:bg-slate-50">
-                  <Eye className="h-4 w-4" aria-hidden="true" />
-                  View Full Size
-                </span>
-              </a>
-            ) : null}
-          </div>
-          <div className="mb-3 flex min-h-6 flex-col items-start justify-center gap-1 text-xs text-slate-500" title={validationMessage ?? undefined}>
-            {hasSelectedFile ? (
-              <>
-                <span className="inline-flex min-w-0 items-center font-medium text-emerald-600">
-                  <CheckCircle2 className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{selectedFile?.name ?? "New file ready to save"}</span>
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    className="ml-2 shrink-0 cursor-pointer text-xs font-normal text-slate-400 transition-colors hover:text-red-600 hover:underline"
-                  >
-                    (Undo)
-                  </button>
-                </span>
-                {validationStatus === "error" ? (
-                  <span className="font-medium text-rose-700" role="alert">
-                    {documentType === "certificate"
-                      ? "We couldn't clearly read this certificate. Please upload a clearer image."
-                      : validationMessage || "We couldn't clearly read this document. Please upload a clearer photo."}
-                  </span>
-                ) : null}
-                {validationStatus === "needs_review" ? (
-                  <span className="font-medium text-amber-700" role="status">
-                    {validationMessage || "An SK Admin will verify this ID."}
-                  </span>
-                ) : null}
-              </>
-            ) : (
-              <span>Existing document on file</span>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className="flex h-36 flex-col items-center justify-center rounded-lg border border-slate-200 bg-slate-100 py-6">
-          <>
-            <span className="text-xs font-semibold uppercase tracking-widest text-slate-400/80">SCAN PREVIEW</span>
-            <p className="mt-2 text-xs text-slate-500">{helper}</p>
-          </>
-        </div>
-      )}
-
-      {hasSelectedFile ? (
-        <div className="mt-4 flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              openFilePicker();
-            }}
-            disabled={isPickingFile}
-            aria-busy={isPickingFile}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 py-2.5 text-sm font-medium text-white transition-all hover:bg-slate-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80"
-          >
-            {isPickingFile ? (
-              <>
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Choose a file...
-              </>
-            ) : (
-              <>
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                Change selected file
-              </>
-            )}
-          </button>
-        </div>
-      ) : hasExistingFile ? (
-        <div className="mt-4 flex justify-end">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              openFilePicker();
-            }}
-            disabled={isPickingFile}
-            aria-busy={isPickingFile}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-slate-900 py-2.5 text-sm font-medium text-white transition-all hover:bg-slate-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80"
-          >
-            {isPickingFile ? (
-              <>
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Choose a file...
-              </>
-            ) : (
-              <>
-                <Upload className="h-4 w-4" aria-hidden="true" />
-                Replace file
-              </>
-            )}
-          </button>
-        </div>
+      {previewUrl && !isPdf && failedPreviewUrl !== previewUrl ? (
+        <img
+          src={previewUrl}
+          alt={`${title} preview`}
+          className="absolute inset-0 h-full w-full object-cover"
+          onError={() => setFailedPreviewUrl(previewUrl)}
+        />
       ) : null}
+      {!isDocumentFallback ? (
+        <div className={`absolute inset-0 ${validationStatus === "error" ? "bg-slate-900/72" : "bg-slate-900/55"}`} />
+      ) : null}
+
+      {previewUrl ? (
+        <a
+          href={previewUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          aria-label={`View ${title} in a new tab`}
+          onClick={(event) => event.stopPropagation()}
+          className="absolute right-3 top-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/35 text-white shadow-sm transition-colors hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Eye className="h-4 w-4" aria-hidden="true" />
+        </a>
+      ) : null}
+
+      <div className="relative z-[1] flex w-full flex-col items-center">
+        <p className="flex items-center justify-center gap-1 font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]">
+          {isDocumentFallback ? <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+          {title} <span className="text-rose-300">*</span>
+        </p>
+        <span className={`mt-1.5 inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${badgeClassName}`}>
+          {badgeLabel}
+        </span>
+        {selectedFile ? (
+          <p
+            className="mt-1 max-w-[85%] truncate text-[11px] text-slate-100"
+            title={selectedFile.name}
+          >
+            {selectedFile.name}
+          </p>
+        ) : null}
+
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              openFilePicker();
+            }}
+            disabled={isPickingFile}
+            aria-busy={isPickingFile}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-medium text-slate-900 shadow-sm transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 disabled:cursor-wait disabled:opacity-70"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            Replace file
+          </button>
+          {hasSelectedFile ? (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="text-xs font-medium text-white underline decoration-white/60 underline-offset-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] hover:text-white/80"
+            >
+              Undo
+            </button>
+          ) : null}
+        </div>
+
+        {displayCaption ? (
+          <p
+            className={`mt-2 line-clamp-1 text-xs text-slate-100 ${
+              validationStatus === "error"
+                ? "font-medium [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
+                : ""
+            }`}
+            role={captionRole}
+          >
+            {validationStatus === "scanning" ? (
+              <LoaderCircle className="mr-1 inline h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : null}
+            {displayCaption}
+          </p>
+        ) : null}
+      </div>
 
       <input
         ref={inputRef}
         type="file"
         accept={accept}
-        aria-required="true"
+        aria-label={`Replace ${title}`}
+        aria-required={!hasExistingFile}
         onClick={(event) => event.stopPropagation()}
         onChange={(event) => {
           setIsPickingFile(false);
           const file = event.currentTarget.files?.item(0) ?? null;
+          event.currentTarget.value = "";
           if (file) void scanSelectedFile(file);
         }}
         className="hidden"
@@ -519,7 +499,7 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
   const [message, setMessage] = useState<string | null>(null);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [idHashCheckStatus, setIdHashCheckStatus] = useState<
-    "idle" | "checking" | "verified" | "duplicate" | "error"
+    "idle" | "checking" | "verified" | "duplicate" | "error" | "unavailable"
   >("idle");
   const [idHashCheckError, setIdHashCheckError] = useState<string | null>(null);
   const idHashCheckGenerationRef = useRef(0);
@@ -615,8 +595,33 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
           body: JSON.stringify({ hash }),
         });
         const result: unknown = await response.json();
-        if (!response.ok || typeof result !== "object" || result === null) {
-          throw new Error("Unable to verify this ID document right now. Please try again.");
+        if (!response.ok) {
+          const responseError =
+            typeof result === "object" &&
+            result !== null &&
+            "error" in result &&
+            typeof result.error === "string"
+              ? result.error
+              : `HTTP ${response.status}`;
+          if ([401, 403, 404].includes(response.status)) {
+            if (generation !== idHashCheckGenerationRef.current) return;
+            console.warn(
+              `KK profiling ID uniqueness check rejected (${response.status}): ${responseError}`,
+            );
+            setIdHashCheckStatus("error");
+            setIdHashCheckError(
+              response.status === 401
+                ? "Your session may have expired. Sign in again before continuing."
+                : response.status === 404
+                  ? "Your account profile could not be found. Sign out and sign in again."
+                  : "Your account cannot verify this ID. Contact support.",
+            );
+            return;
+          }
+          throw new Error(`ID uniqueness check failed (${response.status}): ${responseError}`);
+        }
+        if (typeof result !== "object" || result === null) {
+          throw new Error("ID uniqueness check returned an invalid response.");
         }
         const payload = result as { isDuplicate?: unknown };
         if (generation !== idHashCheckGenerationRef.current) return;
@@ -631,15 +636,15 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
           return;
         }
         if (payload.isDuplicate !== false) {
-          throw new Error("Unable to verify this ID document right now. Please try again.");
+          throw new Error("ID uniqueness check returned an invalid result.");
         }
         setIdHashCheckStatus("verified");
       } catch (error) {
         if (generation !== idHashCheckGenerationRef.current) return;
-        console.error("KK profiling ID uniqueness check failed", error);
-        setIdHashCheckStatus("error");
+        console.warn("KK profiling ID uniqueness check failed; submission will recheck it.", error);
+        setIdHashCheckStatus("unavailable");
         setIdHashCheckError(
-          "Unable to verify this ID document right now. Please try again.",
+          "We couldn't check this ID right now. It will be checked again when you submit.",
         );
       }
     })();
@@ -1176,70 +1181,82 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
               <p className="mt-1 text-sm text-slate-600">Review the documents currently on file or choose replacements below.</p>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <SimpleDocumentReplacement
-                title="2x2 ID Picture"
+            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
+              <UnifiedDocumentDropzone
+                title="Profile Picture (2x2)"
                 existingUrl={registration.photoFileUrl}
                 selectedFile={selectedFiles.photo}
                 accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
                 helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
+                heightClassName="h-48"
                 onFileChange={(file) => handleFileChange("photo", file)}
               />
-              <SimpleDocumentReplacement
+              <UnifiedDocumentDropzone
                 title="Birth Certificate"
                 existingUrl={registration.birthCertificateFileUrl}
                 selectedFile={selectedFiles.birthCertificate}
-                accept="application/pdf,image/jpeg,image/jfif,.jfif,image/png,image/webp"
+                accept="application/pdf,.pdf,image/jpeg,image/jfif,.jfif,image/png,image/webp"
                 helper="PDF, JPG/JFIF, PNG, or WebP (max. 10MB)"
+                heightClassName="h-48"
                 onFileChange={(file) => handleFileChange("birthCertificate", file)}
               />
             </div>
 
-            <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-3">
-              <div className="space-y-2">
-                <UnifiedDocumentDropzone
-                  title="Front of ID"
-                  documentType="front_id"
-                  existingUrl={registration.idFrontFileUrl}
-                  selectedFile={selectedFiles.front}
-                  accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
-                  helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
-                  firstName={form.firstName}
-                  lastName={form.lastName}
-                  middleInitial={form.middleName}
-                  onFileChange={(file) => handleFileChange("front", file)}
-                />
-                {idHashCheckStatus === "checking" ? (
-                  <p className="text-xs text-slate-500" role="status">
-                    Verifying document uniqueness...
+            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
+              <div className="flex h-full min-h-[19rem] flex-col rounded-xl border border-slate-200 bg-white p-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    <FormFieldLabel required>Valid ID (Front and Back)</FormFieldLabel>
+                  </h4>
+                  <p className="mt-1 text-xs leading-snug text-slate-500">
+                    Upload both sides of one valid ID.
                   </p>
-                ) : null}
-                {idHashCheckError ? (
-                  <p
-                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-800"
-                    role="alert"
-                  >
-                    {idHashCheckError}
-                  </p>
-                ) : null}
+                </div>
+                <div className="mt-3 grid flex-1 grid-cols-2 gap-3">
+                  <UnifiedDocumentDropzone
+                    title="Front"
+                    documentType="front_id"
+                    existingUrl={registration.idFrontFileUrl}
+                    selectedFile={selectedFiles.front}
+                    accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
+                    helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
+                    heightClassName="h-full min-h-[11rem]"
+                    statusMessage={
+                      idHashCheckStatus === "checking"
+                        ? "Verifying document uniqueness..."
+                        : idHashCheckError
+                    }
+                    statusMessageRole={
+                      idHashCheckStatus === "error" || idHashCheckStatus === "duplicate"
+                        ? "alert"
+                        : "status"
+                    }
+                    firstName={form.firstName}
+                    lastName={form.lastName}
+                    middleInitial={form.middleName}
+                    onFileChange={(file) => handleFileChange("front", file)}
+                  />
+                  <UnifiedDocumentDropzone
+                    title="Back"
+                    documentType="back_id"
+                    existingUrl={registration.idBackFileUrl}
+                    selectedFile={selectedFiles.back}
+                    accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
+                    helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
+                    heightClassName="h-full min-h-[11rem]"
+                    profileBirthDate={form.birthDate}
+                    onFileChange={(file) => handleFileChange("back", file)}
+                  />
+                </div>
               </div>
-              <UnifiedDocumentDropzone
-                title="Back of ID"
-                documentType="back_id"
-                existingUrl={registration.idBackFileUrl}
-                selectedFile={selectedFiles.back}
-                accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
-                helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
-                profileBirthDate={form.birthDate}
-                onFileChange={(file) => handleFileChange("back", file)}
-              />
               <UnifiedDocumentDropzone
                 title="Certificate of Residency"
                 documentType="certificate"
                 existingUrl={registration.idSingleFileUrl}
                 selectedFile={selectedFiles.single}
-                accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
-                helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
+                accept="application/pdf,.pdf,image/jpeg,image/jfif,.jfif,image/png,image/webp"
+                helper="PDF, JPG/JFIF, PNG, or WebP (max. 10MB)"
+                heightClassName="h-full min-h-[19rem]"
                 firstName={form.firstName}
                 lastName={form.lastName}
                 onFileChange={(file) => handleFileChange("single", file)}

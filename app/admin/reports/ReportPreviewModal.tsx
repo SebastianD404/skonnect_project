@@ -43,6 +43,8 @@ type ReportPreviewResponse = ReportDataset & {
 const PHP_CURRENCY_FORMATTER = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 
 function getActiveFilterLabels(

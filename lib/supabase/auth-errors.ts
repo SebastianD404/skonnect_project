@@ -27,6 +27,14 @@ export function isAuthSessionMissingError(error: unknown): boolean {
   );
 }
 
+export function isAuthRetryableFetchError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  return "name" in error && error.name === "AuthRetryableFetchError";
+}
+
 export function isRefreshTokenMissingError(error: unknown): boolean {
   const normalized = normalizeAuthError(error);
   if (!normalized) {

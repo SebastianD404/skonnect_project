@@ -93,8 +93,9 @@ function PrintableDocumentCard({
         <a
           href={url}
           target="_blank"
-          rel="noreferrer"
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+          rel="noopener noreferrer"
+          aria-label={`View ${title} in a new tab`}
+          className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition-all duration-150 ease-out hover:-translate-y-0.5 hover:bg-slate-800 hover:shadow-md active:translate-y-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
         >
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           <span>View file</span>
@@ -592,10 +593,13 @@ export function AdminKKProfilingFormView({
             <p>
               <span className="font-medium text-slate-700">Informed consent:</span> This registrant indicated consent when submitting the KK profiling form.
             </p>
-            {registration.reviewNotes ? (
+            {registration.reviewNotes || registration.requiresManualReview ? (
               <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
                 <p className="font-medium text-slate-700">Admin review notes</p>
-                <p className="mt-1 break-words whitespace-pre-wrap">{registration.reviewNotes}</p>
+                <p className="mt-1 break-words whitespace-pre-wrap">
+                  {registration.reviewNotes ||
+                    "Automated document review flagged this registration for manual review. Please inspect the uploaded documents before making a decision."}
+                </p>
               </div>
             ) : null}
           </div>

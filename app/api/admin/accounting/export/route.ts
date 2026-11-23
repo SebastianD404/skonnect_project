@@ -1,24 +1,41 @@
-import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import path from "node:path";
 import { AccountingPayoutStatus, GranteeStatus, Prisma, Role, SubmissionStatus } from "@prisma/client";
 import { ensureProfile } from "@/lib/auth";
+import {
+  buildAccountingPayrollWorkbook,
+  toCurrencyNumber,
+} from "@/lib/accounting/payroll-workbook";
 import { formatPayrollGranteeName } from "@/lib/accounting-payroll";
+import { getSemesterAccountingSnapshot } from "@/lib/accounting/semester-summary";
 import { logAuditEvent } from "@/lib/audit/logger";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { createCsvResponse, parseReportDateRange, parseReportFormat } from "@/lib/report-export";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+const PHP_CURRENCY_FORMATTER = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function noStoreJson(body: unknown, init: ResponseInit = {}) {
+  const headers = new Headers(init.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
 
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
 
   const admin = await ensureProfile(user);
   if (!admin || (admin.role !== Role.SK_OFFICIAL && admin.role !== Role.SUPER_ADMIN)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return noStoreJson({ error: "Forbidden" }, { status: 403 });
   }
 
   const searchParams = new URL(request.url).searchParams;
@@ -30,23 +47,23 @@ export async function GET(request: Request) {
   const search = searchParams.get("search")?.trim() ?? "";
   const format = parseReportFormat(searchParams.get("format"));
   const dateRange = parseReportDateRange(searchParams);
-  if (!format) return NextResponse.json({ error: "Format must be xlsx or csv." }, { status: 400 });
-  if (dateRange.error) return NextResponse.json({ error: dateRange.error }, { status: 400 });
+  if (!format) return noStoreJson({ error: "Format must be xlsx or csv." }, { status: 400 });
+  if (dateRange.error) return noStoreJson({ error: dateRange.error }, { status: 400 });
 
   if (!["current_view", "master_payroll", "pending_payouts", "received_payouts", "unclaimed_payouts"].includes(reportType)) {
-    return NextResponse.json({ error: "Invalid payroll report type." }, { status: 400 });
+    return noStoreJson({ error: "Invalid payroll report type." }, { status: 400 });
   }
   if (!semesterId && !semesterName) {
-    return NextResponse.json({ error: "A semester is required." }, { status: 400 });
+    return noStoreJson({ error: "A semester is required." }, { status: 400 });
   }
   if (payoutStatus && !["pending", "received"].includes(payoutStatus)) {
-    return NextResponse.json({ error: "Invalid payout status filter." }, { status: 400 });
+    return noStoreJson({ error: "Invalid payout status filter." }, { status: 400 });
   }
   if (
     submissionStatus &&
     (reportType !== "current_view" || !["submitted", "not_submitted"].includes(submissionStatus))
   ) {
-    return NextResponse.json({ error: "Invalid submission status filter." }, { status: 400 });
+    return noStoreJson({ error: "Invalid submission status filter." }, { status: 400 });
   }
 
   try {
@@ -61,7 +78,7 @@ export async function GET(request: Request) {
       .trim();
 
     if (!selectedSemester) {
-      return NextResponse.json({ error: "A valid semester is required." }, { status: 400 });
+      return noStoreJson({ error: "A valid semester is required." }, { status: 400 });
     }
 
     const semesterSubmissionFilter = {
@@ -130,6 +147,7 @@ export async function GET(request: Request) {
     } else if (effectivePayoutStatus === "received") {
       where.payout = {
         is: {
+          semester: { equals: selectedSemester, mode: Prisma.QueryMode.insensitive },
           disbursedAt: {
             not: null,
             ...(dateRange.startDate ? { gte: dateRange.startDate } : {}),
@@ -140,7 +158,14 @@ export async function GET(request: Request) {
     } else if (effectivePayoutStatus === "pending") {
       where.OR = [
         { payout: { is: null } },
-        { payout: { is: { disbursedAt: null } } },
+        {
+          payout: {
+            is: {
+              semester: { equals: selectedSemester, mode: Prisma.QueryMode.insensitive },
+              disbursedAt: null,
+            },
+          },
+        },
       ];
     }
 
@@ -164,14 +189,14 @@ export async function GET(request: Request) {
           where: semesterSubmissionFilter,
           orderBy: { submittedAt: "desc" },
           take: 1,
-          select: { semester: true, status: true },
+          select: { semester: true, status: true, submittedAt: true },
         },
-        payout: { select: { status: true, disbursedAt: true, claimedAt: true } },
+        payout: { select: { amount: true, status: true, disbursedAt: true, claimedAt: true } },
       },
     });
 
     if (grantees.length === 0) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "No grantee records match the selected report filters." },
         { status: 404 },
       );
@@ -185,9 +210,12 @@ export async function GET(request: Request) {
           ? "Awaiting Confirmation"
           : "Pending",
       semester: grantee.submissions[0]?.semester ?? selectedSemester,
-      grantAmount: 5000,
-      disbursedAt: grantee.payout?.disbursedAt ?? null,
-      claimedAt: grantee.payout?.claimedAt ?? null,
+      submittedAt: grantee.submissions[0]?.submittedAt?.toISOString() ?? "—",
+      grantAmount: reportType === "received_payouts" || reportType === "unclaimed_payouts"
+        ? toCurrencyNumber(grantee.payout?.amount)
+        : 5000,
+      disbursedAt: grantee.payout?.disbursedAt?.toISOString() ?? "—",
+      claimedAt: grantee.payout?.claimedAt?.toISOString() ?? "—",
     }));
 
     const semesterSlug =
@@ -223,7 +251,10 @@ export async function GET(request: Request) {
 
     if (format === "csv") {
       return createCsvResponse(
-        reportRows,
+        reportRows.map((row) => ({
+          ...row,
+          grantAmount: PHP_CURRENCY_FORMATTER.format(row.grantAmount),
+        })),
         [
           { header: "Name", key: "name" },
           { header: "Status", key: "status" },
@@ -236,67 +267,21 @@ export async function GET(request: Request) {
       );
     }
 
-    const workbook = new ExcelJS.Workbook();
-
-    const templatePath = path.join(process.cwd(), "public", "SKEAP-PAYROLL-2026.xlsx");
-    await workbook.xlsx.readFile(templatePath);
-
-    const worksheet = workbook.worksheets[0];
-    if (!worksheet) {
-      return NextResponse.json({ error: "The payroll template has no worksheet." }, { status: 500 });
-    }
-
-    let totalRowIndexBeforeInsert = 0;
-    worksheet.eachRow((row) => {
-      const label = String(row.getCell(2).value ?? "").trim().toUpperCase();
-      if (label === "TOTAL" && totalRowIndexBeforeInsert === 0) {
-        totalRowIndexBeforeInsert = row.number;
-      }
+    const accountingSnapshot = await getSemesterAccountingSnapshot(selectedSemester);
+    const workbook = await buildAccountingPayrollWorkbook({
+      reportType: reportType === "received_payouts"
+        ? "disbursed"
+        : reportType === "unclaimed_payouts"
+          ? "unclaimed"
+          : "masterlist",
+      semesterLabel: selectedSemester,
+      summary: accountingSnapshot.summary,
+      rows: reportRows.map((row) => ({
+        name: row.name,
+        position: "Scholar",
+        amount: row.grantAmount,
+      })),
     });
-    if (totalRowIndexBeforeInsert === 0) {
-      return NextResponse.json({ error: "The payroll template is missing its TOTAL row." }, { status: 500 });
-    }
-
-    let headerRowIndex = 0;
-    for (let rowIndex = 1; rowIndex < totalRowIndexBeforeInsert; rowIndex += 1) {
-      const row = worksheet.getRow(rowIndex);
-      const hasNumberHeader = String(row.getCell(1).value ?? "").trim().toUpperCase() === "NO.";
-      const hasNameHeader = String(row.getCell(2).value ?? "").trim().toUpperCase() === "NAME";
-      if (hasNumberHeader && hasNameHeader) headerRowIndex = rowIndex;
-    }
-
-    if (headerRowIndex === 0) {
-      return NextResponse.json({ error: "The payroll template is missing its scholar table header." }, { status: 500 });
-    }
-
-    const startRow = headerRowIndex + 1;
-    const availableDataRows = totalRowIndexBeforeInsert - startRow;
-    if (availableDataRows < 1) {
-      return NextResponse.json({ error: "The payroll template is missing its scholar data rows." }, { status: 500 });
-    }
-
-    const additionalRows = Math.max(0, reportRows.length - availableDataRows);
-    if (additionalRows > 0) {
-      worksheet.duplicateRow(totalRowIndexBeforeInsert - 1, additionalRows, true);
-    }
-
-    const grantAmount = 5000;
-    reportRows.forEach((applicant, index) => {
-      const rowIndex = startRow + index;
-      worksheet.getCell(rowIndex, 1).value = index + 1;
-      worksheet.getCell(rowIndex, 2).value = applicant.name;
-      worksheet.getCell(rowIndex, 3).value = "Scholar";
-      worksheet.getCell(rowIndex, 4).value = grantAmount;
-      worksheet.getCell(rowIndex, 7).value = grantAmount;
-      worksheet.getCell(rowIndex, 8).value = grantAmount;
-    });
-
-    const totalRowIndex = totalRowIndexBeforeInsert + additionalRows;
-    const totalAmount = reportRows.length * grantAmount;
-    for (const column of ["G", "H"]) {
-      worksheet.getCell(`${column}${totalRowIndex}`).value = totalAmount;
-    }
-
     const buffer = await workbook.xlsx.writeBuffer();
     return new NextResponse(buffer, {
       headers: {
@@ -307,6 +292,6 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error("/api/admin/accounting/export error:", error);
-    return NextResponse.json({ error: "Unable to export the payroll workbook." }, { status: 500 });
+    return noStoreJson({ error: "Unable to export the payroll workbook." }, { status: 500 });
   }
 }

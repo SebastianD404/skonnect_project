@@ -216,6 +216,19 @@ describe("buildReportDataset", () => {
     ]);
     expect(dataset.rows).toHaveLength(7);
     expect(dataset.rows[0].total).toBe(5_000);
+    expect(
+      dataset.columns
+        .filter(({ key }) =>
+          ["incentiveA", "incentiveB", "incentiveC", "total", "netAmountDue"].includes(key)
+        )
+        .map(({ key, numFmt }) => [key, numFmt]),
+    ).toEqual([
+      ["incentiveA", '"₱"#,##0.00'],
+      ["incentiveB", '"₱"#,##0.00'],
+      ["incentiveC", '"₱"#,##0.00'],
+      ["total", '"₱"#,##0.00'],
+      ["netAmountDue", '"₱"#,##0.00'],
+    ]);
     const payoutReportQuery = mocks.granteeFindMany.mock.calls
       .find(([query]) => query.where.payout !== undefined)?.[0];
     expect(payoutReportQuery?.where.payout.is.semester).toEqual({

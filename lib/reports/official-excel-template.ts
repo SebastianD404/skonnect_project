@@ -266,6 +266,8 @@ export function applyOfficialSkReportTemplate(
       valueCell.alignment = { horizontal: "right", vertical: "middle" };
       if (label !== "Total Recipients" && label !== "Unclaimed Scholars" && typeof value === "number") {
         valueCell.numFmt = '"₱"#,##0.00';
+      } else if (typeof value === "number") {
+        valueCell.numFmt = "#,##0";
       }
       for (let column = 1; column <= columnCount; column += 1) {
         const cell = worksheet.getCell(rowNumber, column);

@@ -3,7 +3,6 @@ import {
   extractResidencyDuration,
   hasBarangayPicoIssuer,
   MINIMUM_RESIDENCY_MONTHS,
-  MINIMUM_RESIDENCY_MONTHS_TEXT,
 } from "@/lib/residency-requirement";
 import {
   parseGradeReportText,
@@ -57,9 +56,8 @@ export type ScanResult = {
   birthdateMatched?: boolean;
 };
 
-const SCANNER_UNAVAILABLE_MESSAGE = "System error: Scanner temporarily unavailable.";
-const UNREADABLE_DOCUMENT_MESSAGE =
-  "We couldn't clearly read the text. Please ensure good lighting and try again.";
+const SCANNER_UNAVAILABLE_MESSAGE = "Scanner unavailable. Please try again.";
+const UNREADABLE_DOCUMENT_MESSAGE = "Upload a clear document.";
 const MINIMUM_OCR_CONFIDENCE = 30;
 const MAX_ID_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const OCR_WORDS_TO_NORMALIZE = [
@@ -191,7 +189,7 @@ function needsReviewResult(text: string, errorCode: string, message?: string): S
     success: false,
     status: "needs_review",
     badgeText: "For Verification",
-    message: message ?? "This image will be checked by an SK Admin because its text could not be verified automatically.",
+    message: message ?? "Upload a clear ID image.",
     isValid: false,
     matchedKeywords: [],
     text,
@@ -266,7 +264,7 @@ export function validateRecognizedText(
           ...needsReviewResult(
             normalizedText,
             "NAME_MISMATCH",
-            "The name on this ID could not be matched automatically. An SK Admin will verify it.",
+            "ID name must match your profile.",
           ),
           nameMatched: false,
         };
@@ -309,7 +307,7 @@ export function validateRecognizedText(
   ) {
     return invalidResult(
       "Unrecognized Document",
-      "Please upload a Certificate of Residency issued by Barangay Pico, La Trinidad.",
+      "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "UNRECOGNIZED_DOCUMENT",
     );
@@ -318,7 +316,7 @@ export function validateRecognizedText(
   if (!residencyDuration) {
     return invalidResult(
       "Needs Manual Check",
-      `We couldn't automatically confirm the residency duration from this photo. To qualify for SKEAP, the certificate must show you have lived in Barangay Pico for at least ${MINIMUM_RESIDENCY_MONTHS_TEXT}.`,
+      "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "RESIDENCY_DURATION_UNCONFIRMED",
     );
@@ -327,7 +325,7 @@ export function validateRecognizedText(
   if (residencyDuration.months < MINIMUM_RESIDENCY_MONTHS) {
     return invalidResult(
       "Residency Duration Too Short",
-      `This certificate shows less than the required ${MINIMUM_RESIDENCY_MONTHS_TEXT} of residency in Barangay Pico. Please upload an updated certificate.`,
+      "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "RESIDENCY_TOO_SHORT",
     );
@@ -338,7 +336,7 @@ export function validateRecognizedText(
     return {
       ...invalidResult(
         "Name Mismatch",
-        "Name mismatch — the name on this document does not match the profile.",
+        "ID name must match your profile.",
         normalizedText,
         "NAME_MISMATCH",
       ),
@@ -474,10 +472,10 @@ export async function scanDocument(
   const normalizedDocumentType = normalizeDocumentType(documentType);
   const isId = isIdDocument(normalizedDocumentType);
   if (isId && file.size > MAX_ID_FILE_SIZE_BYTES) {
-    return invalidResult("File Too Large", "ID images must be no larger than 10 MB.", "", "FILE_TOO_LARGE");
+    return invalidResult("File Too Large", "File must be 10 MB or smaller.", "", "FILE_TOO_LARGE");
   }
   if (isId && file.size === 0) {
-    return invalidResult("Invalid Image", "The selected ID image is empty.", "", "INVALID_IMAGE");
+    return invalidResult("Invalid Image", "Upload a clear ID image.", "", "INVALID_IMAGE");
   }
   const isJfif = /\.jfif$/i.test(file.name);
   if (
@@ -485,7 +483,7 @@ export async function scanDocument(
     !["image/jpeg", "image/jpg", "image/png", "image/webp", "image/jfif"].includes(file.type.toLowerCase()) &&
     !isJfif
   ) {
-    return invalidResult("Unsupported File", "Please upload a JPG/JFIF, PNG, or WebP ID image.", "", "INVALID_FILE_FORMAT");
+    return invalidResult("Unsupported File", "Unsupported file format.", "", "INVALID_FILE_FORMAT");
   }
 
   try {

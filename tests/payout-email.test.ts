@@ -16,7 +16,7 @@ describe("payout disbursement email", () => {
     expect(html).toContain(">2026-2027</p>");
     expect(html).toContain("Semester");
     expect(html).toContain(">First Semester</p>");
-    expect(html).toContain("₱5,000");
+    expect(html).toContain("₱5,000.00");
     expect(html).toContain("Sign In to Confirm Receipt");
     expect(html).toContain('href="https://skonnect.example/login?next=%2Fgrantee%2Fpayouts"');
   });

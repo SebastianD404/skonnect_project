@@ -10,9 +10,8 @@ vi.mock("@/lib/ocrValidation", () => ({
 }));
 
 describe("document upload feedback", () => {
-  it("shows the specific short-residency message from OCR validation", async () => {
-    const message =
-      "This certificate shows less than the required 6 months of residency in Barangay Pico. Please upload an updated certificate.";
+  it("shows concise residency feedback from OCR validation", async () => {
+    const message = "Upload a Barangay Pico Certificate of Residency.";
     vi.mocked(scanDocument).mockResolvedValue({
       success: false,
       status: "error",
@@ -111,7 +110,7 @@ describe("document upload feedback", () => {
     expect(container.firstElementChild?.className).not.toContain("border-dashed");
   });
 
-  it("shows a clear re-upload warning when ID OCR cannot read the image", async () => {
+  it("does not mark an unreadable ID as For Verification", async () => {
     vi.mocked(scanDocument).mockResolvedValue({
       success: false,
       status: "needs_review",
@@ -125,6 +124,48 @@ describe("document upload feedback", () => {
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       value: vi.fn(() => "blob:unreadable-id"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const onVerificationStateChange = vi.fn();
+    const { container } = render(
+      <DocumentUploadCard
+        title="Front"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdFront"
+        compact
+        onUpload={vi.fn()}
+        onVerificationStateChange={onVerificationStateChange}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("ID upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["id"], "unreadable.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Upload the front side of a valid ID.",
+    );
+    expect(screen.getByText("Invalid Document")).toBeTruthy();
+    expect(screen.queryByText("For Verification")).toBeNull();
+    expect(onVerificationStateChange).toHaveBeenLastCalledWith({
+      status: "error",
+      errorMessage: "Upload the front side of a valid ID.",
+    });
+  });
+
+  it("shows a concise inline error when ID verification throws", async () => {
+    vi.mocked(scanDocument).mockRejectedValue(new Error("Scanner unavailable"));
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:scanner-error-id"),
     });
     Object.defineProperty(URL, "revokeObjectURL", {
       configurable: true,
@@ -146,12 +187,67 @@ describe("document upload feedback", () => {
     if (!input) throw new Error("ID upload input not found");
 
     fireEvent.change(input, {
-      target: { files: [new File(["id"], "unreadable.png", { type: "image/png" })] },
+      target: { files: [new File(["id"], "scanner-error.png", { type: "image/png" })] },
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "We couldn't clearly read this ID. Please re-upload a clear, well-lit image.",
+      "Could not verify ID. Please try again.",
     );
-    expect(screen.getByText("For Verification")).toBeTruthy();
+    expect(screen.getByText("Invalid Document")).toBeTruthy();
+  });
+
+  it("shows scanning feedback until OCR finishes", async () => {
+    let finishScan!: (value: Awaited<ReturnType<typeof scanDocument>>) => void;
+    vi.mocked(scanDocument).mockReturnValue(
+      new Promise((resolve) => {
+        finishScan = resolve;
+      }),
+    );
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:scanning-id"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const onVerificationStateChange = vi.fn();
+    const { container } = render(
+      <DocumentUploadCard
+        title="Front"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdFront"
+        compact
+        onUpload={vi.fn()}
+        onVerificationStateChange={onVerificationStateChange}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("ID upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["id"], "scanning.png", { type: "image/png" })] },
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Scanning document...");
+    expect(screen.queryByText("For Verification")).toBeNull();
+    expect(onVerificationStateChange).toHaveBeenLastCalledWith({
+      status: "scanning",
+      errorMessage: null,
+    });
+
+    finishScan({
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "ID text verified.",
+      isValid: true,
+      matchedKeywords: ["Identification"],
+      text: "REPUBLIC OF THE PHILIPPINES IDENTIFICATION CARD MARIA SANTOS",
+    });
+    await waitFor(() => expect(screen.getByText("For Verification")).toBeTruthy());
   });
 });

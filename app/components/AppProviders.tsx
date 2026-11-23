@@ -14,13 +14,14 @@ export function AppProviders({
   initialUser,
 }: {
   children: React.ReactNode;
-  initialUser: AuthUser | null;
+  initialUser: AuthUser | null | undefined;
 }) {
   const pathname = usePathname();
   const isCaptiveOnboarding =
     pathname === "/programs/kk-profiling" || pathname === "/youth/kk-profiling";
   const isRevokedDashboard =
     pathname.startsWith("/grantee-dashboard") &&
+    initialUser !== undefined &&
     (INACTIVE_GRANTEE_STATUSES.has(initialUser?.skeapStatus ?? "") || initialUser?.role !== "GRANTEE");
 
   if (isRevokedDashboard) {

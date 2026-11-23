@@ -2191,18 +2191,18 @@ export default function SkeapApplicationsClient({
               </div>
             </aside>
 
-            <div className={`${showMobileDetails ? "flex" : "hidden lg:flex"} custom-scroll relative min-h-[500px] min-w-0 flex-1 flex-col items-stretch justify-start overflow-y-auto bg-slate-50/50 lg:h-full lg:min-h-0`}>
+            <div className={`${showMobileDetails ? "flex" : "hidden lg:flex"} relative h-[calc(100vh-200px)] min-h-[500px] min-w-0 flex-1 flex-col items-stretch justify-start overflow-hidden bg-slate-50/50 lg:h-full lg:min-h-0`}>
               {selectedApplication ? (
-                <div className="flex flex-col">
+                <div className="flex min-h-0 flex-1 flex-col">
                   <button
                     type="button"
                     onClick={() => setShowMobileDetails(false)}
-                    className="inline-flex items-center gap-2 self-start px-5 pt-4 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 lg:hidden"
+                    className="inline-flex shrink-0 items-center gap-2 self-start px-5 pt-4 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 lg:hidden"
                   >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Back to Applicant Queue
                   </button>
-                  <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-5 pt-4 backdrop-blur-sm">
+                  <div className="shrink-0 border-b border-slate-200 bg-white/95 px-5 pt-4 backdrop-blur-sm">
                     <div className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
                       <div className="min-w-0 flex-1">
                         <p className="text-xs uppercase tracking-[0.35em] text-slate-500">Application details</p>
@@ -2262,12 +2262,12 @@ export default function SkeapApplicationsClient({
                     </div>
                   </div>
 
-                  <div className={`mx-auto flex min-h-[500px] w-full max-w-4xl flex-col px-4 md:px-6 ${
+                  <div className={`custom-scroll mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-y-auto px-4 pb-6 md:px-6 ${
                     activeTab === "overview"
-                        ? "justify-start pb-4 pt-4"
+                        ? "pt-4"
                       : activeTab === "documents"
-                      ? "pt-5 pb-3"
-                      : "flex-1 gap-4 pb-10 pt-4"
+                      ? "pt-5"
+                      : "gap-4 pt-4"
                   }`}>
                     {activeTab === "overview" && (
                       <div id="application-panel-overview" role="tabpanel" aria-labelledby="application-tab-overview" className="flex flex-col space-y-3.5">
@@ -2545,60 +2545,6 @@ export default function SkeapApplicationsClient({
                         >
                           View Waitlist <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
                         </Link>
-                      </div>
-                    ) : null}
-                    {!isReviewFinalized ? (
-                      <div className="mt-8 flex flex-col items-end gap-2.5 border-t border-slate-200 pt-6">
-                        {approvalError ? <p role="alert" className="w-full text-right text-sm text-rose-600">{approvalError}</p> : null}
-                        {canPrequalify && !isFullyVerified ? (
-                          <p className="w-full text-right text-sm text-amber-800">
-                            Digitally screen all online documents (3/3) before pre-qualifying.
-                          </p>
-                        ) : null}
-                        <div className="flex w-full flex-nowrap items-center justify-end gap-3 overflow-x-auto">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRejectError(null);
-                              setShowRejectModal(true);
-                            }}
-                            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
-                          >
-                            <X className="h-4 w-4" aria-hidden="true" />
-                            Reject Application
-                          </button>
-                          {canReturnForEdits ? (
-                            <button
-                              type="button"
-                              onClick={openReturnModal}
-                              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
-                            >
-                              <CornerUpLeft className="h-4 w-4 shrink-0" />
-                              Return for Edits
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={isPreQualified ? () => void handleApprove() : () => void handlePrequalify()}
-                            disabled={
-                              isPrequalifying ||
-                              isApproving ||
-                              (isPreQualified
-                                ? physicalVerificationApplicationId !== selectedApplication.id
-                                : !canPrequalify || !isFullyVerified)
-                            }
-                            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            {isPrequalifying
-                              ? "Pre-qualifying..."
-                              : isApproving
-                                ? "Finalizing..."
-                                : isPreQualified
-                                  ? isCapacityFull ? "Move to Waitlist" : "Final Approve & Grant"
-                                  : "Pre-qualify Application"}
-                          </button>
-                        </div>
                       </div>
                     ) : null}
                       </div>
@@ -2920,9 +2866,65 @@ export default function SkeapApplicationsClient({
                         </div>
                       )}
                     </div>
-                      </div>
+                    </div>
                     )}
                   </div>
+                    {!isReviewFinalized ? (
+                      <div className="sticky bottom-0 z-20 shrink-0 border-t border-slate-200 bg-white/95 px-4 py-4 backdrop-blur md:px-6">
+                        <div className="mx-auto flex w-full max-w-4xl flex-col items-end gap-2.5">
+                          {approvalError ? <p role="alert" className="w-full text-right text-sm text-rose-600">{approvalError}</p> : null}
+                          {canPrequalify && !isFullyVerified ? (
+                            <p className="w-full text-right text-sm text-amber-800">
+                              Digitally screen all online documents ({verifiedCount}/{verifyDocumentCount}) before pre-qualifying.
+                            </p>
+                          ) : null}
+                          <div className="flex w-full flex-nowrap items-center justify-end gap-3 overflow-x-auto">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectError(null);
+                                setShowRejectModal(true);
+                              }}
+                              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+                            >
+                              <X className="h-4 w-4" aria-hidden="true" />
+                              Reject Application
+                            </button>
+                            {canReturnForEdits ? (
+                              <button
+                                type="button"
+                                onClick={openReturnModal}
+                                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                              >
+                                <CornerUpLeft className="h-4 w-4 shrink-0" />
+                                Return for Edits
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={isPreQualified ? () => void handleApprove() : () => void handlePrequalify()}
+                              disabled={
+                                isPrequalifying ||
+                                isApproving ||
+                                (isPreQualified
+                                  ? physicalVerificationApplicationId !== selectedApplication.id
+                                  : !canPrequalify || !isFullyVerified)
+                              }
+                              className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              {isPrequalifying
+                                ? "Pre-qualifying..."
+                                : isApproving
+                                  ? "Finalizing..."
+                                  : isPreQualified
+                                    ? isCapacityFull ? "Move to Waitlist" : "Final Approve & Grant"
+                                    : "Pre-qualify Application"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                 </div>
               ) : (
                 <div className="flex min-h-[500px] flex-col items-center justify-center p-8 text-center">
@@ -3166,7 +3168,7 @@ export default function SkeapApplicationsClient({
                             <CheckCircle2 className="h-3 w-3 stroke-[2.5]" />
                           )}
                         </span>
-                        <span>{activeReviewVerified ? "Remove digital-screening mark" : "Mark as Digitally Screened"}</span>
+                        <span>{activeReviewVerified ? "Remove digital-screening mark" : "Mark as Reviewed"}</span>
                       </button>
                       {!hasValidPreview ? (
                         <p id="invalid-document-preview-help" className="text-xs text-amber-700">

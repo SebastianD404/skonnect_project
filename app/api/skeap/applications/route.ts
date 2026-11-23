@@ -602,7 +602,6 @@ export async function POST(request: NextRequest) {
       age: verifiedAge,
       registeredVoter,
       parentGuardianRegisteredVoter,
-      parentGuardianVoterFullName,
       uploadedFiles,
     });
     if (submissionGuardError) {
@@ -636,7 +635,7 @@ export async function POST(request: NextRequest) {
         ? parentGuardianRegisteredVoter
         : undefined,
       parentGuardianVoterFullName: verifiedAge < 18 && !registeredVoter
-        ? parentGuardianVoterFullName
+        ? parentGuardianVoterFullName || undefined
         : undefined,
       parentGuardianName: verifiedAge < 18
         ? parentGuardianName || undefined

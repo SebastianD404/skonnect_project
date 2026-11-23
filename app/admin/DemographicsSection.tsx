@@ -48,7 +48,6 @@ const COLLEGE_YEAR_LEVEL_COLORS = [
 const SEX_SERIES = [
   { key: "male", label: "Male", color: "#0ea5e9" },
   { key: "female", label: "Female", color: "#8b5cf6" },
-  { key: "notSpecified", label: "Unspecified", color: "#cbd5e1" },
 ] as const;
 
 function interpolateBlue(start: string, end: string, amount: number) {
@@ -78,6 +77,10 @@ function brightenBlue(hex: string) {
   return `#${channel(1)}${channel(3)}${channel(5)}`;
 }
 
+function getYearLevelDisplayLabel(yearLevel: string) {
+  return yearLevel === "College" ? "HEI" : yearLevel;
+}
+
 export default function DemographicsSection({ data }: { data: DemographicsData }) {
   const sexCardRef = useRef<HTMLElement | null>(null);
   const yearCardRef = useRef<HTMLElement | null>(null);
@@ -87,8 +90,8 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
   const selectedYearLevelData = data.yearLevelBreakdowns[yearLevelView];
   const yearLevelSubtitle = {
     all: "All educational levels",
-    highSchool: "Junior & Senior High (Grades 7–12)",
-    college: "College (1st–4th Year)",
+    highSchool: "Basic Ed · Junior & Senior High (Grades 7–12)",
+    college: "HEI (1st–4th Year)",
   }[yearLevelView];
   const yearLevelTotal = selectedYearLevelData.reduce((total, entry) => total + entry.count, 0);
   const [hoveredYearLevel, setHoveredYearLevel] = useState<string | null>(null);
@@ -96,8 +99,8 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
     sexPopulation === "youth" ? data.youthGenderDistribution : data.activeGranteeGenderDistribution;
   const totalBySex =
     selectedGenderDistribution.male +
-    selectedGenderDistribution.female +
-    selectedGenderDistribution.notSpecified;
+    selectedGenderDistribution.female;
+  const sexCenterLabel = sexPopulation === "youth" ? "Youth" : "Active";
   const sexData = SEX_SERIES.map((series) => ({
     name: series.label,
     count: selectedGenderDistribution[series.key],
@@ -154,7 +157,10 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
       sheetName: "Scholars by Year",
       title: "SKEAP Scholars by Year Level",
       headers: ["Year Level", "Scholars"],
-      rows: selectedYearLevelData.map(({ yearLevel, count }) => [yearLevel, count]),
+      rows: selectedYearLevelData.map(({ yearLevel, count }) => [
+        getYearLevelDisplayLabel(yearLevel),
+        count,
+      ]),
     });
   const exportOutcomesImage = () =>
     exportAnalyticsCardAsPng(outcomesCardRef.current, "skeap-program-outcomes.png");
@@ -189,10 +195,10 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
           aria-labelledby="youth-by-sex-title"
           className="min-h-[320px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
         >
-          <header className="flex items-start justify-between gap-2">
+          <header className="flex min-h-[52px] items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h3 id="youth-by-sex-title" className="text-base font-bold text-slate-900">
-                {sexPopulation === "youth" ? "Youth Population by Sex" : "Active Grantees by Sex"}
+                {sexPopulation === "youth" ? "KK Youth by Sex" : "Active Grantees by Sex"}
               </h3>
               <p className="mt-1 text-xs text-slate-500">
                 {sexPopulation === "youth"
@@ -210,7 +216,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   type="button"
                   aria-pressed={sexPopulation === "youth"}
                   onClick={() => setSexPopulation("youth")}
-                  className={`rounded-full px-2.5 py-1.5 text-[10px] font-semibold transition-colors ${
+                  className={`rounded-full px-2.5 py-1.5 text-[10px] font-medium transition-colors ${
                     sexPopulation === "youth"
                       ? "bg-slate-800 text-white shadow-sm"
                       : "text-slate-500 hover:bg-slate-200"
@@ -222,7 +228,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   type="button"
                   aria-pressed={sexPopulation === "grantee"}
                   onClick={() => setSexPopulation("grantee")}
-                  className={`rounded-full px-2.5 py-1.5 text-[10px] font-semibold transition-colors ${
+                  className={`rounded-full px-2.5 py-1.5 text-[10px] font-medium transition-colors ${
                     sexPopulation === "grantee"
                       ? "bg-slate-800 text-white shadow-sm"
                       : "text-slate-500 hover:bg-slate-200"
@@ -238,7 +244,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
               />
             </div>
           </header>
-          <div className="mt-3 h-[190px] w-full">
+          <div className="mt-3 flex h-[210px] w-full shrink-0 items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -263,6 +269,7 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   fill="#0f172a"
                   fontSize="20"
                   fontWeight="700"
+                  className="tabular-nums"
                   aria-hidden="true"
                 >
                   {totalBySex.toLocaleString("en-PH")}
@@ -277,12 +284,12 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   fontWeight="600"
                   aria-hidden="true"
                 >
-                  {sexPopulation === "youth" ? "Youth" : "Active"}
+                  {sexCenterLabel}
                 </text>
                 <Tooltip
                   formatter={(value) => [
                     Number(value).toLocaleString("en-PH"),
-                    sexPopulation === "youth" ? "Youth" : "Active grantees",
+                    sexCenterLabel === "Youth" ? "Youth" : "Active grantees",
                   ]}
                   contentStyle={{ borderRadius: "0.75rem", borderColor: "#e2e8f0", fontSize: "0.75rem" }}
                 />
@@ -304,12 +311,9 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-center text-[10px] leading-relaxed text-slate-400">
-            No Male/Female value was found in the linked profile, approved KK registration, or SKEAP application.
-          </p>
           {totalBySex === 0 ? (
             <p className="mt-2 text-center text-xs text-slate-400">
-              No {sexPopulation === "youth" ? "KK youth" : "active SKEAP grantee"} records yet.
+              No Male/Female data to display yet.
             </p>
           ) : null}
         </section>
@@ -334,8 +338,8 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
               >
                 {([
                   ["all", "All"],
-                  ["highSchool", "High School"],
-                  ["college", "College"],
+                  ["highSchool", "Basic Ed"],
+                  ["college", "HEI"],
                 ] as const).map(([view, label]) => (
                   <button
                     key={view}
@@ -369,9 +373,12 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                   axisLine={false}
                   tick={{ fill: "#64748b", fontSize: 10 }}
                   interval={0}
-                  tickFormatter={(value: string) =>
-                    yearLevelView === "highSchool" ? value.replace("Grade ", "G") : value
-                  }
+                  tickFormatter={(value: string) => {
+                    const displayLabel = getYearLevelDisplayLabel(value);
+                    return yearLevelView === "highSchool"
+                      ? displayLabel.replace("Grade ", "G")
+                      : displayLabel;
+                  }}
                 />
                 <YAxis
                   width={32}
@@ -392,7 +399,9 @@ export default function DemographicsSection({ data }: { data: DemographicsData }
                       : 0;
                     return (
                       <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
-                        <p className="font-semibold text-slate-900">{entry.yearLevel}</p>
+                        <p className="font-semibold text-slate-900">
+                          {getYearLevelDisplayLabel(entry.yearLevel)}
+                        </p>
                         <p className="mt-1 tabular-nums text-slate-700">
                           {entry.count.toLocaleString("en-PH")} scholars
                         </p>
