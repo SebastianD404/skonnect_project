@@ -19,6 +19,7 @@ import {
 } from "@/lib/skeap-upload";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { formatActivityTimestamp } from "@/lib/utils";
+import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
 
 interface DocumentItem {
   id: string;
@@ -33,7 +34,7 @@ interface DocumentItem {
   verificationStatus?: "AUTO_VERIFIED" | "PENDING_ADMIN_REVIEW";
   ocrNameStatus?: SkeapOcrNameStatus;
   ocrNameMessage?: string;
-  status?: "Pending" | "Returned" | "Digitally Screened" | string;
+  status?: "Pending" | "Returned" | "Screened" | string;
 }
 
 interface ApplicationMessage {
@@ -125,6 +126,7 @@ interface ApplicationRecord {
     registeredSKVoter?: string;
     totalFamilyMonthlyIncome?: string;
     physicalDocumentsConfirmed?: boolean;
+    physicalVerificationDeadline?: string | null;
     photoFileUrl?: string;
   };
   messages: ApplicationMessage[];
@@ -180,7 +182,7 @@ function ApplicationMetricCard({ label, value, subtitle, icon: Icon, active, onC
 }
 
 function getDocumentReviewStatus(doc: DocumentItem, reviewThread: ApplicationMessage[]) {
-  if (doc.verified) return "Digitally Screened";
+  if (doc.verified) return "Screened";
   if (doc.status === "Returned") return "Returned";
 
   const flaggedAttachment = reviewThread
@@ -516,6 +518,7 @@ export default function SkeapApplicationsClient({
   initialSelectedApplicationId,
   counts,
   initialCapacityFull,
+  defaultPhysicalVerificationDays,
   hasNextPage: initialHasNextPage,
   initialCursor,
   initialAcademicYear,
@@ -524,6 +527,7 @@ export default function SkeapApplicationsClient({
   initialSelectedApplicationId?: string;
   counts?: ApplicationCounts;
   initialCapacityFull: boolean;
+  defaultPhysicalVerificationDays: number;
   hasNextPage: boolean;
   initialCursor: { id: string; createdAt: string } | null;
   initialAcademicYear: string;
@@ -571,6 +575,8 @@ export default function SkeapApplicationsClient({
   const activityMessagesEndRef = useRef<HTMLDivElement | null>(null);
   const [isApproving, setIsApproving] = useState(false);
   const [isPrequalifying, setIsPrequalifying] = useState(false);
+  const [showPrequalifyDeadlineModal, setShowPrequalifyDeadlineModal] = useState(false);
+  const [prequalificationDeadline, setPrequalificationDeadline] = useState("");
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const [physicalVerificationApplicationId, setPhysicalVerificationApplicationId] = useState<string | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -820,7 +826,7 @@ export default function SkeapApplicationsClient({
   );
 
   const [showApplicationForm, setShowApplicationForm] = useState(false);
-  const { isDownloading, downloadError, setDownloadError, download } =
+  const { isDownloadingPdf, downloadError, setDownloadError, download } =
     useSkeapApplicationPdfDownload(
       selectedApplication
         ? `/api/applications/${encodeURIComponent(selectedApplication.id)}/download`
@@ -1715,6 +1721,7 @@ export default function SkeapApplicationsClient({
     text: string,
     attachments: AttachedFileNote[],
     physicalDocumentsConfirmed = false,
+    physicalVerificationDeadline?: string,
   ) {
     if (!selectedApplication) return;
 
@@ -1723,6 +1730,7 @@ export default function SkeapApplicationsClient({
       text,
       attachments: attachments.length > 0 ? attachments : undefined,
       ...(physicalDocumentsConfirmed ? { physicalDocumentsConfirmed: true } : {}),
+      ...(physicalVerificationDeadline ? { physicalVerificationDeadline } : {}),
     } as const;
 
     const response = await fetch(`/api/inquiries/${selectedApplication.id}`, {
@@ -1832,21 +1840,41 @@ export default function SkeapApplicationsClient({
     }
   }
 
+  function openPrequalifyDeadlineModal() {
+    const manilaDate = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    manilaDate.setUTCDate(manilaDate.getUTCDate() + defaultPhysicalVerificationDays);
+    manilaDate.setUTCHours(17, 0, 0, 0);
+    setPrequalificationDeadline(manilaDate.toISOString().slice(0, 16));
+    setApprovalError(null);
+    setShowPrequalifyDeadlineModal(true);
+  }
+
   async function handlePrequalify() {
-    if (!selectedApplication || isReviewFinalized || isPrequalifying || isPreQualified) return;
+    if (!selectedApplication || isReviewFinalized || isPrequalifying || isPreQualified || !prequalificationDeadline) return;
     if (!isFullyVerified) return;
 
     setApprovalError(null);
     setIsPrequalifying(true);
     try {
-      const prequalificationText =
-        "Your online documents have been digitally screened. Please present the originals or Certified True Copies of all uploaded documents at Barangay Pico Hall for physical verification.";
-      const result = await saveReviewUpdate("prequalify", prequalificationText, []);
+      const deadlineIso = new Date(`${prequalificationDeadline}:00+08:00`).toISOString();
+      const prequalificationText = buildPhysicalVerificationNoticeBody(deadlineIso);
+      const result = await saveReviewUpdate(
+        "prequalify",
+        prequalificationText,
+        [],
+        false,
+        deadlineIso,
+      );
       const updatedApplication: ApplicationRecord = {
         ...selectedApplication,
         status: result?.reviewStatus ?? "Pre-qualified",
+        application: {
+          ...selectedApplication.application,
+          physicalVerificationDeadline: deadlineIso,
+        },
         messages: result?.reviewThread ?? selectedApplication.messages,
       };
+      setShowPrequalifyDeadlineModal(false);
       setPhysicalVerificationApplicationId(null);
       setApplicationCounts((current) =>
         current
@@ -1887,6 +1915,7 @@ export default function SkeapApplicationsClient({
     try {
       const approvalText = "The applicant's physical Certified True Copies were verified at Barangay Hall.";
       const result = await saveReviewUpdate("approve", approvalText, [], true);
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
       router.refresh();
       const reviewThread = result?.reviewThread;
       const resultingStatus = result?.reviewStatus ?? "Approved";
@@ -2222,17 +2251,17 @@ export default function SkeapApplicationsClient({
                         <button
                           type="button"
                           onClick={() => void download()}
-                          disabled={isDownloading}
-                          aria-busy={isDownloading}
+                          disabled={isDownloadingPdf}
+                          aria-busy={isDownloadingPdf}
                           title="Download Application (PDF)"
                           className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-700 bg-cyan-700 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:border-cyan-800 hover:bg-cyan-800 disabled:cursor-wait disabled:opacity-70 sm:flex-none"
                         >
-                          {isDownloading ? (
+                          {isDownloadingPdf ? (
                             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                           ) : (
                             <FileText className="h-4 w-4" aria-hidden="true" />
                           )}
-                          <span>{isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}</span>
+                          <span>{isDownloadingPdf ? "Generating PDF..." : "Download Application (PDF)"}</span>
                         </button>
                       </div>
                     </div>
@@ -2586,7 +2615,7 @@ export default function SkeapApplicationsClient({
                                 ? "Physical copies confirmed"
                                 : "Prior approval; physical status unrecorded"
                               : doc.verified
-                                ? "Digitally Screened"
+                                ? "Screened"
                                 : isResubmittedDoc
                                   ? "Pending"
                                   : docStatus;
@@ -2661,7 +2690,10 @@ export default function SkeapApplicationsClient({
                                     >
                                       <Eye className="h-4 w-4" />
                                     </button>
-                                    <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${badgeClass}`}>
+                                    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${badgeClass}`}>
+                                      {!isApproved && doc.verified ? (
+                                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                      ) : null}
                                       {statusText}
                                     </span>
                                   </div>
@@ -2902,7 +2934,7 @@ export default function SkeapApplicationsClient({
                             ) : null}
                             <button
                               type="button"
-                              onClick={isPreQualified ? () => void handleApprove() : () => void handlePrequalify()}
+                              onClick={isPreQualified ? () => void handleApprove() : openPrequalifyDeadlineModal}
                               disabled={
                                 isPrequalifying ||
                                 isApproving ||
@@ -3214,6 +3246,86 @@ export default function SkeapApplicationsClient({
                 )}
               </div>
             </div>
+        </div>
+      ) : null}
+
+      {showPrequalifyDeadlineModal && selectedApplication && !isPreQualified ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="prequalify-deadline-title"
+            className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl"
+          >
+            <header className="flex items-center justify-between border-b border-slate-100 p-5">
+              <div>
+                <h3 id="prequalify-deadline-title" className="text-base font-bold text-slate-900">
+                  Request Physical Verification
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Set the deadline for {selectedApplication.applicantName}&apos;s Barangay Pico Hall cross-matching.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrequalifyDeadlineModal(false)}
+                disabled={isPrequalifying}
+                className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+                aria-label="Close physical verification deadline dialog"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </header>
+            <div className="space-y-4 p-5">
+              <label className="block">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Physical Verification Deadline <span className="font-medium normal-case text-slate-500">(Philippine Time)</span>
+                </span>
+                <input
+                  type="datetime-local"
+                  value={prequalificationDeadline}
+                  onChange={(event) => setPrequalificationDeadline(event.currentTarget.value)}
+                  disabled={isPrequalifying}
+                  required
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100 disabled:opacity-60"
+                />
+                <span className="mt-1 block text-xs text-slate-500">
+                  Default: {defaultPhysicalVerificationDays} days from today at 5:00 PM Asia/Manila.
+                </span>
+              </label>
+              <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4 text-sm leading-relaxed text-slate-700">
+                {prequalificationDeadline ? (
+                  buildPhysicalVerificationNoticeBody(
+                    new Date(`${prequalificationDeadline}:00+08:00`),
+                  )
+                ) : (
+                  "Choose a deadline to preview the physical cross-matching notice."
+                )}
+              </div>
+              {approvalError ? (
+                <p role="alert" className="text-sm text-rose-600">{approvalError}</p>
+              ) : null}
+            </div>
+            <footer className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 p-5">
+              <button
+                type="button"
+                onClick={() => setShowPrequalifyDeadlineModal(false)}
+                disabled={isPrequalifying}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePrequalify()}
+                disabled={!prequalificationDeadline || isPrequalifying}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0D4F6B] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0A3D54] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isPrequalifying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                {isPrequalifying ? "Sending Notice..." : "Pre-qualify & Send Notice"}
+              </button>
+            </footer>
+          </section>
         </div>
       ) : null}
 

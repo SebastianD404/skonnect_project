@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
-import { ArrowLeft, ArrowUpRight, Building2, CalendarDays, CheckCircle2, Eye, FileCheck2, FileText, Inbox, Info, LoaderCircle, MessageCircle, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Building2, CalendarDays, CheckCircle2, Eye, FileText, Inbox, Info, LoaderCircle, MessageCircle, Trash2, Upload, UserRound, X } from "lucide-react";
 import SkeapApplicationFormModal from "@/components/SkeapApplicationFormModal";
 import { useAutoRefresh } from "@/hooks/useAutoRefresh";
 import {
@@ -25,6 +25,7 @@ import {
 } from "@/lib/skeap-application-status";
 import { formatReviewActivityMessage } from "@/lib/review-activity-message";
 import { formatActivityTimestamp } from "@/lib/utils";
+import { formatPhysicalVerificationDeadline } from "@/lib/skeap-physical-verification";
 import { scanGradeReportFile } from "@/lib/ocr/client-grade-report";
 import type { GradeReportDiagnostics } from "@/lib/grade-report-parser";
 
@@ -60,14 +61,15 @@ type ApplicationReviewProps = {
     reviewThread: ReviewMessage[];
     waitlistStatus?: {
       isWaitlisted: boolean;
-      queuePosition: number | null;
-      totalWaitlisted: number;
       isCycleClosedAndFull: boolean;
+      offerStatus: "OFFERED" | null;
+      offerExpiresAt: string | null;
     };
     application?: {
       id: string;
       status?: string;
       waitlistRemark?: string | null;
+      physicalVerificationDeadline?: string | null;
       school?: string;
       educationLevel?: string;
       currentCourse?: string;
@@ -221,6 +223,12 @@ function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatWaitlistOfferDeadline(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Check your email or portal notification for the deadline.";
+  return `${formatPhysicalVerificationDeadline(date)} PHT`;
 }
 
 function getFileActionHint(reviewThread: ReviewMessage[], file: SubmittedFile) {
@@ -821,33 +829,6 @@ export default function ApplicationReviewClient({ application }: ApplicationRevi
         </div>
       </header>
 
-      {isForPhysicalCtc ? (
-        <section className="mt-5 rounded-2xl border border-amber-200/85 bg-gradient-to-r from-amber-50/80 via-white to-white p-5 shadow-[0_4px_20px_-6px_rgba(15,23,42,0.06)]">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-100/70 text-amber-700">
-                <FileCheck2 className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-700/80">
-                  NEXT STEP · IN-PERSON VERIFICATION
-                </p>
-                <h2 className="mt-0.5 text-sm font-semibold text-slate-900 sm:text-base">
-                  Present Physical Documents at Barangay Pico Hall
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                  Your online documents have been digitally screened. Please present the originals or Certified True Copies of all uploaded documents at Barangay Pico Hall for physical verification.
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1.5 self-start whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 sm:self-center">
-              <Building2 className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-              For Physical CTC
-            </span>
-          </div>
-        </section>
-      ) : null}
-
       {isApproved ? (
         <div className="mb-6 p-6 bg-emerald-50/60 border border-emerald-200 rounded-xl flex items-start gap-4 shadow-xs">
           <div className="p-3 bg-emerald-500 text-white rounded-lg text-lg shadow-sm">
@@ -897,26 +878,57 @@ export default function ApplicationReviewClient({ application }: ApplicationRevi
           </div>
 
           <div className="flex flex-1 flex-col gap-5 p-5">
+            {isForPhysicalCtc && !isWithdrawn ? (
+              <section aria-label="Physical cross-matching deadline" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white/80 px-3 py-1 text-xs font-bold text-amber-800">
+                  <Building2 className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                  For Physical CTC
+                </span>
+                <p className="mt-3 text-sm leading-relaxed text-amber-900">
+                  Your online documents have passed initial screening. Please bring your physical original / Certified True Copy (CTC) documents to Barangay Pico Hall for final checking before being granted as a SKEAP Scholar.
+                </p>
+                <p className="mt-2 text-xs font-semibold text-amber-900 sm:text-sm">
+                  Physical Cross-Matching Deadline:{" "}
+                  {application.application?.physicalVerificationDeadline
+                    ? formatWaitlistOfferDeadline(application.application.physicalVerificationDeadline)
+                    : "Check your email or portal notification for the deadline."}
+                </p>
+              </section>
+            ) : null}
             {application.waitlistStatus?.isWaitlisted && !isWithdrawn ? (
-              application.waitlistStatus.isCycleClosedAndFull ? (
+              application.waitlistStatus.offerStatus === "OFFERED" ? (
+                <section aria-label="SKEAP slot offer" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                  <span className="inline-flex rounded-full border border-amber-300 bg-white/80 px-3 py-1 text-xs font-bold text-amber-800">
+                    Notice Sent
+                  </span>
+                  <p className="mt-3 text-sm leading-relaxed text-amber-900">
+                    Please bring your physical original / Certified True Copy (CTC) documents to Barangay Pico Hall for final checking before being granted as a SKEAP Scholar.
+                  </p>
+                  {application.waitlistStatus.offerExpiresAt ? (
+                    <p className="mt-2 text-xs font-semibold text-amber-900">
+                      Physical Cross-Matching Deadline: {formatWaitlistOfferDeadline(application.waitlistStatus.offerExpiresAt)}
+                    </p>
+                  ) : null}
+                </section>
+              ) : application.waitlistStatus.isCycleClosedAndFull ? (
                 <section aria-label="Final SKEAP waitlist status" className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <span className="inline-flex rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-bold tabular-nums text-slate-700">
-                    Final Queue Position: #{application.waitlistStatus.queuePosition ?? "—"}
+                  <span className="inline-flex rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700">
+                    Waitlist Closed
                   </span>
                   <p className="mt-3 text-sm font-semibold text-slate-800">
                     Thank you for applying. The slots are already full and closed.
                   </p>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Your final position in the waitlist queue was #{application.waitlistStatus.queuePosition ?? "—"} of {application.waitlistStatus.totalWaitlisted}.
+                    This SKEAP waitlist cycle has closed. Check your email and portal for any updates.
                   </p>
                 </section>
               ) : (
                 <section aria-label="SKEAP waitlist status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                  <span className="inline-flex rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-bold tabular-nums text-amber-800">
-                    Queue Position: #{application.waitlistStatus.queuePosition ?? "—"}
+                  <span className="inline-flex rounded-full border border-amber-300 bg-white/80 px-3 py-1 text-xs font-bold text-amber-800">
+                    Waitlist Active
                   </span>
                   <p className="mt-3 text-sm leading-relaxed text-amber-900">
-                    All slots are currently filled. You are <strong>#{application.waitlistStatus.queuePosition ?? "—"}</strong> in the waitlist queue, and we will notify you if a slot opens up.
+                    All scholarship slots for this cycle are currently filled. Your application is on the official waitlist, and we will notify you via email and your portal if a slot opens up.
                   </p>
                 </section>
               )

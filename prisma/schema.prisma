@@ -54,26 +54,26 @@ model User {
 }
 
 model KKProfile {
-  id            String   @id @default(uuid())
-  firstName     String
-  middleName    String?
-  lastName      String
-  fullName      String
-  purok         String
-  addressLine   String
-  barangay      String   @default("Pico")
-  birthDate     DateTime
-  placeOfBirth  String?
-  contactNumber String
-  sex           Sex      @default(NOT_SPECIFIED)
-  email         String   @unique
-  isVerified    Boolean  @default(true)
-  idDocumentHash String? @map("id_document_hash")
-  duplicateFlag String?  @map("duplicate_flag")
-  duplicateNote String?  @map("duplicate_note")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  user          User?
+  id             String   @id @default(uuid())
+  firstName      String
+  middleName     String?
+  lastName       String
+  fullName       String
+  purok          String
+  addressLine    String
+  barangay       String   @default("Pico")
+  birthDate      DateTime
+  placeOfBirth   String?
+  contactNumber  String
+  sex            Sex      @default(NOT_SPECIFIED)
+  email          String   @unique
+  isVerified     Boolean  @default(true)
+  idDocumentHash String?  @map("id_document_hash")
+  duplicateFlag  String?  @map("duplicate_flag")
+  duplicateNote  String?  @map("duplicate_note")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User?
 
   @@index([lastName, firstName])
   @@index([idDocumentHash])
@@ -81,51 +81,51 @@ model KKProfile {
 }
 
 model Grantee {
-  id                 String            @id @default(uuid())
-  userId             String            @unique
-  status             GranteeStatus     @default(ACTIVE)
-  revocationReason   String?
-  revocationNotes    String?
-  revocationProofPath     String? @map("revocation_proof_path")
-  revocationProofFileName String? @map("revocation_proof_file_name")
-  revocationProofType     String? @map("revocation_proof_type")
-  revocationProofHash     String? @map("revocation_proof_hash")
-  revocationProofMimeType String? @map("revocation_proof_mime_type")
-  isPermanentlyDisqualified Boolean   @default(false)
-  identityFingerprint String?
+  id                             String                              @id @default(uuid())
+  userId                         String                              @unique
+  status                         GranteeStatus                       @default(ACTIVE)
+  revocationReason               String?
+  revocationNotes                String?
+  revocationProofPath            String?                             @map("revocation_proof_path")
+  revocationProofFileName        String?                             @map("revocation_proof_file_name")
+  revocationProofType            String?                             @map("revocation_proof_type")
+  revocationProofHash            String?                             @map("revocation_proof_hash")
+  revocationProofMimeType        String?                             @map("revocation_proof_mime_type")
+  isPermanentlyDisqualified      Boolean                             @default(false)
+  identityFingerprint            String?
   revocationNotificationStatus   GranteeRevocationNotificationStatus @default(NOT_REQUIRED)
-  revocationNotificationAttempts Int @default(0)
+  revocationNotificationAttempts Int                                 @default(0)
   revocationNotificationError    String?
-  revocationNotificationSentAt    DateTime?
-  yearLevel          String
-  entryAcademicYear  String?
-  entrySemester      String?
-  journeyStart       String?
-  journeyEnd         String?
-  journeyStartAcademicYear String?
-  journeyStartSemester     Int?
-  journeyEndSemester       Int?
-  school             String
-  generalAverage     Float?
-  dateEnrolled       DateTime          @default(now())
-  dateRemoved        DateTime?
-  remarks            String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  graduatedAt        DateTime?
-  graduatedBy        String?
-  graduationReadyAt  DateTime?
-  exitClearanceStatus ExitClearanceStatus @default(NONE)
-  exitClearanceUrl   String?
-  exitClearanceFileName String?
-  exitClearanceSubmittedAt DateTime?
-  schoolClearanceVerified Boolean       @default(false)
-  skClearanceVerified Boolean           @default(false)
-  graduationRemarks  String?
-  retentionExpiresAt DateTime?
-  payout             AccountingPayout?
-  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  submissions        Submission[]
+  revocationNotificationSentAt   DateTime?
+  yearLevel                      String
+  entryAcademicYear              String?
+  entrySemester                  String?
+  journeyStart                   String?
+  journeyEnd                     String?
+  journeyStartAcademicYear       String?
+  journeyStartSemester           Int?
+  journeyEndSemester             Int?
+  school                         String
+  generalAverage                 Float?
+  dateEnrolled                   DateTime                            @default(now())
+  dateRemoved                    DateTime?
+  remarks                        String?
+  createdAt                      DateTime                            @default(now())
+  updatedAt                      DateTime                            @updatedAt
+  graduatedAt                    DateTime?
+  graduatedBy                    String?
+  graduationReadyAt              DateTime?
+  exitClearanceStatus            ExitClearanceStatus                 @default(NONE)
+  exitClearanceUrl               String?
+  exitClearanceFileName          String?
+  exitClearanceSubmittedAt       DateTime?
+  schoolClearanceVerified        Boolean                             @default(false)
+  skClearanceVerified            Boolean                             @default(false)
+  graduationRemarks              String?
+  retentionExpiresAt             DateTime?
+  payout                         AccountingPayout?
+  user                           User                                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submissions                    Submission[]
 
   @@index([status, updatedAt(sort: Desc)])
   @@map("grantees")
@@ -189,57 +189,58 @@ model Submission {
 }
 
 model SkeapApplication {
-  id                       String           @id @default(uuid())
-  userId                   String
-  currentCourse            String
-  yearLevel                String
-  gwa                      Float?
-  enrollmentFileUrl        String
-  reportCardFileUrl        String
-  status                   SubmissionStatus @default(PENDING)
-  physicalDocumentsConfirmed Boolean         @default(false)
-  submittedAt              DateTime         @default(now())
-  updatedAt                DateTime         @updatedAt
-  withdrawnAt              DateTime?
-  withdrawalReason         String?
-  applicantName            String?
-  permanentAddress         String?
-  dateOfBirth              DateTime?
-  placeOfBirth             String?
-  fathersName              String?
-  fathersOccupation        String?
-  fathersContact           String?
-  mothersMaidenName        String?
-  mothersOccupation        String?
-  contactNumber            String?
-  emailAddress             String?
-  uploadedFiles            Json?
-  photoFileUrl             String?
-  age                      Int?
-  civilStatus              String?
-  mothersContact           String?
-  school                   String
-  gender                   String?
-  grades                   Json?
-  timeline                 Json?
+  id                            String              @id @default(uuid())
+  userId                        String
+  currentCourse                 String
+  yearLevel                     String
+  gwa                           Float?
+  enrollmentFileUrl             String
+  reportCardFileUrl             String
+  status                        SubmissionStatus    @default(PENDING)
+  physicalDocumentsConfirmed    Boolean             @default(false)
+  physicalVerificationDeadline  DateTime?
+  submittedAt                   DateTime            @default(now())
+  updatedAt                     DateTime            @updatedAt
+  withdrawnAt                   DateTime?
+  withdrawalReason              String?
+  applicantName                 String?
+  permanentAddress              String?
+  dateOfBirth                   DateTime?
+  placeOfBirth                  String?
+  fathersName                   String?
+  fathersOccupation             String?
+  fathersContact                String?
+  mothersMaidenName             String?
+  mothersOccupation             String?
+  contactNumber                 String?
+  emailAddress                  String?
+  uploadedFiles                 Json?
+  photoFileUrl                  String?
+  age                           Int?
+  civilStatus                   String?
+  mothersContact                String?
+  school                        String
+  gender                        String?
+  grades                        Json?
+  timeline                      Json?
   parentGuardianRegisteredVoter Boolean?
-  parentGuardianVoterFullName String?
-  parentGuardianName      String?
-  parentGuardianContact    String?
-  numberOfDependents      Int?
-  waitlistPosition         Int?
-  waitlistFinalPosition    Int?
-  waitlistRemark           String?          @map("waitlist_remark")
-  educationalBackground    Json?
-  registeredVoter          Boolean?
-  totalFamilyMonthlyIncome String?
-  educationLevel           String?
-  inquiry                  Inquiry?
-  waitlistOfferStatus      WaitlistOfferStatus @default(NONE)
-  waitlistOfferedAt        DateTime?
-  waitlistOfferExpiresAt   DateTime?
-  waitlistOfferReminderSentAt DateTime?
-  user                     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentGuardianVoterFullName   String?
+  parentGuardianName            String?
+  parentGuardianContact         String?
+  numberOfDependents            Int?
+  waitlistPosition              Int?
+  waitlistFinalPosition         Int?
+  waitlistRemark                String?             @map("waitlist_remark")
+  educationalBackground         Json?
+  registeredVoter               Boolean?
+  totalFamilyMonthlyIncome      String?
+  educationLevel                String?
+  inquiry                       Inquiry?
+  waitlistOfferStatus           WaitlistOfferStatus @default(NONE)
+  waitlistOfferedAt             DateTime?
+  waitlistOfferExpiresAt        DateTime?
+  waitlistOfferReminderSentAt   DateTime?
+  user                          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, submittedAt(sort: Desc)])
   @@index([status, waitlistPosition])
@@ -248,28 +249,28 @@ model SkeapApplication {
 }
 
 view skeap_applications_admin_mv {
-  id                    String   @unique
-  inquiryId             String?
-  inquiryCreatedAt      DateTime?
-  userId                String
-  fullName              String
-  email                 String
-  age                   Int?
-  phone                 String?
-  sitio                 String?
-  school                String?
-  educationLevel        String?
-  course                String?
-  yearLevel             String?
-  status                String
-  reviewStatus          String?
-  withdrawnAt           DateTime?
-  withdrawalReason      String?
-  submittedAt           DateTime
-  updatedAt             DateTime
-  documentCount         Int
-  ocrNameMismatchCount  Int
-  hasOcrNameMismatch    Boolean
+  id                   String    @unique
+  inquiryId            String?
+  inquiryCreatedAt     DateTime?
+  userId               String
+  fullName             String
+  email                String
+  age                  Int?
+  phone                String?
+  sitio                String?
+  school               String?
+  educationLevel       String?
+  course               String?
+  yearLevel            String?
+  status               String
+  reviewStatus         String?
+  withdrawnAt          DateTime?
+  withdrawalReason     String?
+  submittedAt          DateTime
+  updatedAt            DateTime
+  documentCount        Int
+  ocrNameMismatchCount Int
+  hasOcrNameMismatch   Boolean
 
   @@map("skeap_applications_admin_mv")
 }
@@ -284,8 +285,8 @@ model SystemSetting {
 }
 
 model ProfilingRegistration {
-  id                                String   @id @default(uuid())
-  program                           String   @default("KK")
+  id                                String    @id @default(uuid())
+  program                           String    @default("KK")
   userId                            String?
   fullName                          String
   address                           String
@@ -306,14 +307,14 @@ model ProfilingRegistration {
   attendedKKAssembly                String
   assemblyTimes                     String?
   noAssemblyReason                  String?
-  consent                           Boolean  @default(true)
-  submittedAt                       DateTime @default(now())
-  reviewStatus                      String   @default("Pending")
+  consent                           Boolean   @default(true)
+  submittedAt                       DateTime  @default(now())
+  reviewStatus                      String    @default("Pending")
   withdrawnAt                       DateTime?
   withdrawalReason                  String?
-  archivedReason                    String?  @map("archived_reason")
+  archivedReason                    String?   @map("archived_reason")
   archivedAt                        DateTime? @map("archived_at")
-  archivedBy                        String?  @map("archived_by")
+  archivedBy                        String?   @map("archived_by")
   reviewNotes                       String?
   idBackFileUrl                     String?
   birthCertificateFileUrl           String?
@@ -321,10 +322,10 @@ model ProfilingRegistration {
   idFrontFileUrl                    String?
   photoFileUrl                      String?
   idSingleFileUrl                   String?
-  residencyStatementAcknowledgement Boolean  @default(false)
-  middleName                        String   @default("")
-  requiresManualReview              Boolean  @default(false) @map("requires_manual_review")
-  user                              User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  residencyStatementAcknowledgement Boolean   @default(false)
+  middleName                        String    @default("")
+  requiresManualReview              Boolean   @default(false) @map("requires_manual_review")
+  user                              User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([reviewStatus, submittedAt(sort: Desc)])
   @@index([reviewStatus, birthDate])
@@ -332,78 +333,78 @@ model ProfilingRegistration {
 }
 
 view kk_profiling_applications_admin_mv {
-  id                       String   @unique
-  program                  String
-  userId                   String?
-  fullName                 String
-  email                    String
-  address                  String
-  sex                      String
-  age                      Int
-  ageGroup                 String?
-  birthDate                DateTime
-  facebook                 String
-  contactNumber            String
-  civilStatus              String
-  youthClassification      String
-  classification           String
-  youthAgeGroup            String
-  workStatus               String
-  educationalBackground    String
-  registeredSKVoter        String
-  isSkVoter                Boolean
-  votedLastSK              String
-  registeredNationalVoter  String
-  attendedKKAssembly       String
-  assemblyTimes            String?
-  noAssemblyReason         String?
-  consent                  Boolean
-  submittedAt              DateTime
-  reviewStatus             String
-  status                   String
-  withdrawnAt              DateTime?
-  withdrawalReason         String?
-  archivedReason           String?
-  archivedAt               DateTime?
-  reviewNotes              String?
-  idBackFileUrl            String?
-  birthCertificateFileUrl  String?
-  idDocumentType           String?
-  idFrontFileUrl           String?
-  photoFileUrl             String?
-  idSingleFileUrl          String?
+  id                                String    @unique
+  program                           String
+  userId                            String?
+  fullName                          String
+  email                             String
+  address                           String
+  sex                               String
+  age                               Int
+  ageGroup                          String?
+  birthDate                         DateTime
+  facebook                          String
+  contactNumber                     String
+  civilStatus                       String
+  youthClassification               String
+  classification                    String
+  youthAgeGroup                     String
+  workStatus                        String
+  educationalBackground             String
+  registeredSKVoter                 String
+  isSkVoter                         Boolean
+  votedLastSK                       String
+  registeredNationalVoter           String
+  attendedKKAssembly                String
+  assemblyTimes                     String?
+  noAssemblyReason                  String?
+  consent                           Boolean
+  submittedAt                       DateTime
+  reviewStatus                      String
+  status                            String
+  withdrawnAt                       DateTime?
+  withdrawalReason                  String?
+  archivedReason                    String?
+  archivedAt                        DateTime?
+  reviewNotes                       String?
+  idBackFileUrl                     String?
+  birthCertificateFileUrl           String?
+  idDocumentType                    String?
+  idFrontFileUrl                    String?
+  photoFileUrl                      String?
+  idSingleFileUrl                   String?
   residencyStatementAcknowledgement Boolean
-  middleName               String
-  requiresManualReview     Boolean
-  skeapStatus              String?
-  granteeId                String?
+  middleName                        String
+  requiresManualReview              Boolean
+  skeapStatus                       String?
+  granteeId                         String?
 
   @@map("kk_profiling_applications_admin_mv")
 }
 
 view system_users_admin_mv {
-  userId                    String           @unique @map("user_id")
-  fullName                  String           @map("full_name")
-  displayName               String           @map("display_name")
+  userId                    String            @unique @map("user_id")
+  fullName                  String            @map("full_name")
+  displayName               String            @map("display_name")
   email                     String
   role                      Role
-  isActive                  Boolean          @map("is_active")
-  createdAt                 DateTime         @map("created_at")
-  updatedAt                 DateTime         @map("updated_at")
-  avatarUrl                 String?          @map("avatar_url")
+  isActive                  Boolean           @map("is_active")
+  createdAt                 DateTime          @map("created_at")
+  updatedAt                 DateTime          @map("updated_at")
+  avatarUrl                 String?           @map("avatar_url")
   username                  String?
-  phoneNumber               String?          @map("phone_number")
+  phoneNumber               String?           @map("phone_number")
   barangay                  String
-  languagePref              Language         @map("language_pref")
-  granteeStatus             GranteeStatus?   @map("grantee_status")
-  granteeSchool             String?          @map("grantee_school")
-  granteeYearLevel          String?          @map("grantee_year_level")
-  granteeGeneralAverage     Float?           @map("grantee_general_average")
-  granteeDateEnrolled       DateTime?        @map("grantee_date_enrolled")
-  granteeArchivedAt         DateTime?        @map("grantee_archived_at")
-  granteeRetentionExpiresAt DateTime?        @map("grantee_retention_expires_at")
+  languagePref              Language          @map("language_pref")
+  granteeStatus             GranteeStatus?    @map("grantee_status")
+  granteeSchool             String?           @map("grantee_school")
+  granteeYearLevel          String?           @map("grantee_year_level")
+  granteeGeneralAverage     Float?            @map("grantee_general_average")
+  granteeDateEnrolled       DateTime?         @map("grantee_date_enrolled")
+  granteeArchivedAt         DateTime?         @map("grantee_archived_at")
+  granteeRetentionExpiresAt DateTime?         @map("grantee_retention_expires_at")
   skeapApplicationStatus    SubmissionStatus? @map("skeap_application_status")
-  skeapStatus               String           @map("skeap_status")
+  skeapStatus               String            @map("skeap_status")
   segment                   String
 
   @@map("system_users_admin_mv")
@@ -571,19 +572,19 @@ model AuditLog {
 }
 
 model BackupLog {
-  id              String        @id @default(uuid())
-  fileName        String
-  trigger         BackupTrigger
-  status          BackupStatus
-  recordCounts    Json
-  fileSizeBytes   Int
-  checksumSha256  String
-  storagePath     String?
-  createdByLabel  String?
-  errorMessage    String?
-  createdById     String?
-  createdAt       DateTime      @default(now())
-  createdBy       User?         @relation("BackupLogCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  id             String        @id @default(uuid())
+  fileName       String
+  trigger        BackupTrigger
+  status         BackupStatus
+  recordCounts   Json
+  fileSizeBytes  Int
+  checksumSha256 String
+  storagePath    String?
+  createdByLabel String?
+  errorMessage   String?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  createdBy      User?         @relation("BackupLogCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([createdAt(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
@@ -627,8 +628,9 @@ model ChatMessage {
 }
 
 model AdminSettings {
-  key         String @id
-  totalBudget Int    @default(0)
+  key               String  @id
+  totalBudget       Int     @default(0)
+  youthHeroImageUrl String?
 
   @@map("admin_settings")
 }

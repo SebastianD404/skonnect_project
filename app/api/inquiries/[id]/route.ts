@@ -12,7 +12,6 @@ import { GRANTEE_PLACEHOLDER_SCHOOL, GRANTEE_PLACEHOLDER_YEAR_LEVEL } from "@/li
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { refreshSkeapApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 import { refreshActiveGranteesMV } from "@/lib/active-grantees-mv";
-import { getEmailAppBaseUrl } from "@/lib/app-url";
 import {
   createSkeapGranteeApprovalNotification,
   notifyGranteesToUploadRequirements,
@@ -26,6 +25,14 @@ import {
   sendTransactionalEmail,
 } from "@/lib/broadcast-email";
 import { getCurrentAcademicSemester } from "@/lib/semester-progress";
+import {
+  buildPhysicalVerificationNoticeBody,
+  PHYSICAL_CROSS_MATCHING_TITLE,
+} from "@/lib/skeap-physical-verification";
+import {
+  getSkeapWaitlistOfferDays,
+  getWaitlistOfferExpiresAt,
+} from "@/lib/skeap-waitlist-offers";
 
 interface AttachedFileNote {
   fileId: string;
@@ -46,11 +53,6 @@ interface ReviewMessage {
   attachments?: AttachedFileNote[];
 }
 
-const PHYSICAL_CTC_NOTIFICATION_TITLE =
-  "Action Required: Present Physical CTCs at Barangay Pico Hall";
-const PHYSICAL_CTC_NOTIFICATION_MESSAGE =
-  "Your SKEAP online documents have been digitally screened. Please present the originals or Certified True Copies (CTCs) of all uploaded documents at Barangay Pico Hall for physical verification.";
-
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -58,10 +60,6 @@ function escapeHtml(value: string) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
-}
-
-function getApplicationPageUrl(applicationId: string) {
-  return new URL(`/applications/${encodeURIComponent(applicationId)}`, getEmailAppBaseUrl()).toString();
 }
 
 async function authorizeReviewUser() {
@@ -152,6 +150,25 @@ export async function PATCH(
       return NextResponse.json({ error: "Physical document confirmation is required before approval." }, { status: 400 });
     }
 
+    let physicalVerificationDeadline: Date | null = null;
+    if (action === "prequalify") {
+      const requestedDeadline = body.physicalVerificationDeadline;
+      if (requestedDeadline !== undefined && (
+        typeof requestedDeadline !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(requestedDeadline) ||
+        Number.isNaN(Date.parse(requestedDeadline))
+      )) {
+        return NextResponse.json({ error: "Physical verification deadline must be an ISO timestamp." }, { status: 400 });
+      }
+      const now = new Date();
+      physicalVerificationDeadline = typeof requestedDeadline === "string"
+        ? new Date(requestedDeadline)
+        : getWaitlistOfferExpiresAt(now, await getSkeapWaitlistOfferDays());
+      if (physicalVerificationDeadline.getTime() <= now.getTime()) {
+        return NextResponse.json({ error: "Physical verification deadline must be in the future." }, { status: 400 });
+      }
+    }
+
     const inquiry = await prisma.inquiry.findUnique({
       where: { id },
       select: {
@@ -187,8 +204,8 @@ export async function PATCH(
       createdAt: new Date().toISOString(),
       text: action === "approve" && !text
         ? "Physical documents confirmed. Application approved."
-        : action === "prequalify" && !text
-          ? "Your online documents have been pre-screened. Please present the originals or Certified True Copies at Barangay Pico Hall for physical verification."
+        : action === "prequalify" && physicalVerificationDeadline
+          ? buildPhysicalVerificationNoticeBody(physicalVerificationDeadline)
           : text,
       action: action === "return" ? "return" : undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
@@ -356,7 +373,7 @@ export async function PATCH(
         }
         const applicantName = currentInquiry.application.applicantName || "Applicant";
         const approvalText = approvalStatus === "WAITLISTED"
-          ? `Dear ${applicantName}, your physical Certified True Copies were verified at Barangay Pico Hall. SKEAP scholarship capacity is currently full, so your application has been placed on the scholarship waitlist at position ${waitlistPosition}. You will be contacted if a slot becomes available.`
+          ? `Dear ${applicantName}, your physical Certified True Copies were verified at Barangay Pico Hall. SKEAP scholarship capacity is currently full, so your application has been placed on the official waitlist. You will be contacted if a slot becomes available.`
           : `Dear ${applicantName}, your physical Certified True Copies were verified at Barangay Pico Hall and your SKEAP application has been approved. You have been granted an active scholarship slot for Barangay Pico. Please check your portal for next steps.`;
         approvalMessage = { ...message, text: approvalText };
       }
@@ -395,11 +412,15 @@ export async function PATCH(
       });
 
       if (action === "prequalify" && currentInquiry?.application?.id) {
+        if (!physicalVerificationDeadline) {
+          throw new Error("Missing physical verification deadline.");
+        }
         await tx.skeapApplication.update({
           where: { id: currentInquiry.application.id },
           data: {
             status: SubmissionStatus.PRE_QUALIFIED,
             physicalDocumentsConfirmed: false,
+            physicalVerificationDeadline,
           },
         });
         if (currentInquiry.userId) {
@@ -407,7 +428,7 @@ export async function PATCH(
             data: {
               userId: currentInquiry.userId,
               sourceKey: `skeap-physical-ctc:${message.id}`,
-              message: `${PHYSICAL_CTC_NOTIFICATION_TITLE}\n\n${PHYSICAL_CTC_NOTIFICATION_MESSAGE}`,
+              message: `${PHYSICAL_CROSS_MATCHING_TITLE}\n\n${message.text}`,
             },
           });
         }
@@ -574,23 +595,17 @@ export async function PATCH(
         const applicationTerm = getCurrentAcademicSemester(
           inquiry.application?.submittedAt ?? inquiry.createdAt,
         );
-        const applicationUrl = getApplicationPageUrl(id);
         const emailBody =
-          `${PHYSICAL_CTC_NOTIFICATION_MESSAGE}\n\nApplication term: ${applicationTerm}`;
+          `${message.text}\n\nApplication term: ${applicationTerm}`;
         const htmlBody = `
-          <p>${escapeHtml(PHYSICAL_CTC_NOTIFICATION_MESSAGE)}</p>
-          <p><strong>Application term:</strong> ${escapeHtml(applicationTerm)}</p>
-          <p style="margin-top:24px;">
-            <a href="${escapeHtml(applicationUrl)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#0d5c75;color:#ffffff;text-decoration:none;font-weight:bold;">
-              View your SKonnect application
-            </a>
-          </p>`;
+          <p>${escapeHtml(message.text)}</p>
+          <p><strong>Application term:</strong> ${escapeHtml(applicationTerm)}</p>`;
 
         const transporter = createGmailTransporter();
         await sendTransactionalEmail(
           transporter,
           applicantEmail,
-          PHYSICAL_CTC_NOTIFICATION_TITLE,
+          PHYSICAL_CROSS_MATCHING_TITLE,
           emailBody,
           `skeap-physical-ctc-${id}-${message.id}`,
           htmlBody,

@@ -6,6 +6,9 @@ import { getRoleHomePath } from "@/lib/auth";
 import { getPastGranteeReapplicationState } from "@/lib/past-grantee-reapplication";
 import HomePageContent from "./HomePageContent";
 import HomeSkeleton from "./HomeSkeleton";
+import { getYouthPortalHeroImageUrl } from "@/lib/youth-portal-settings";
+
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const supabase = await createClient();
@@ -19,7 +22,10 @@ export default async function HomePage() {
       select: { id: true, role: true },
     })
     : null;
-  const initialHeroState = await getPastGranteeReapplicationState(appUser?.id ?? null);
+  const [initialHeroState, initialHeroImageUrl] = await Promise.all([
+    getPastGranteeReapplicationState(appUser?.id ?? null),
+    getYouthPortalHeroImageUrl(),
+  ]);
   const destination = getRoleHomePath(appUser?.role);
 
   if (destination && !initialHeroState.isPastGrantee) {
@@ -28,7 +34,10 @@ export default async function HomePage() {
 
   return (
     <Suspense fallback={<HomeSkeleton />}>
-      <HomePageContent initialHeroState={initialHeroState} />
+      <HomePageContent
+        initialHeroState={initialHeroState}
+        initialHeroImageUrl={initialHeroImageUrl}
+      />
     </Suspense>
   );
 }

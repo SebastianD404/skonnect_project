@@ -21,6 +21,7 @@ import {
   getWaitlistOfferExpiresAt,
   sendWaitlistSlotOfferEmail,
 } from "@/lib/skeap-waitlist-offers";
+import { PHYSICAL_CROSS_MATCHING_TITLE } from "@/lib/skeap-physical-verification";
 
 describe("SKEAP waitlist offers", () => {
   beforeEach(() => {
@@ -49,22 +50,21 @@ describe("SKEAP waitlist offers", () => {
     const template = buildCustomWaitlistOfferEmailTemplate({
       message,
       dashboardUrl: "https://skonnect.example/youth-dashboard?x=1&y=2",
-      queuePosition: 1,
       deadline,
     });
 
     expect(template.text).toContain(message);
-    expect(template.text).toContain("Queue Position: #1");
-    expect(template.text).toContain("Compliance Deadline: Nov 24, 2026, 5:00 PM PHT");
-    expect(template.text).toContain("Location: Barangay Pico Hall, La Trinidad, Benguet");
+    expect(template.text).not.toContain("Queue Position");
+    expect(template.text).toContain("Physical Cross-Matching Deadline: November 24, 2026 at 5:00 PM PHT");
+    expect(template.text).toContain("Location: Barangay Pico Hall");
     expect(template.text).toContain("Documents: Original / Certified True Copy (CTC) Requirements");
     expect(template.text).toContain("https://skonnect.example/youth-dashboard?x=1&y=2");
     expect(template.html).toContain("SKonnect <span style=\"color:#9fe4eb;\">·</span> Barangay Pico");
     expect(template.html).toContain("SKEAP SCHOLARSHIP NOTICE");
-    expect(template.html).toContain("Scholarship Slot Available");
+    expect(template.html).toContain(PHYSICAL_CROSS_MATCHING_TITLE);
     expect(template.html).toContain("background:#f8fafc");
     expect(template.html).toContain("Verification Details");
-    expect(template.html).toContain("Nov 24, 2026, 5:00 PM PHT");
+    expect(template.html).toContain("November 24, 2026 at 5:00 PM PHT");
     expect(template.html).toContain("font-size:14px;line-height:1.6");
     expect(template.html).toContain("View Application in SKonnect");
     expect(template.html.match(/Sangguniang Kabataan of Barangay Pico/g)).toHaveLength(1);
@@ -78,12 +78,13 @@ describe("SKEAP waitlist offers", () => {
     const template = buildCustomWaitlistOfferEmailTemplate({
       message: "Dear Applicant,\n\nYour SKEAP slot is available.\n\nSangguniang Kabataan of Barangay Pico",
       dashboardUrl: "https://skonnect.example/youth-dashboard",
-      queuePosition: 2,
       deadline: new Date("2026-11-24T09:00:00.000Z"),
     });
 
     expect(template.text.match(/Sangguniang Kabataan of Barangay Pico/g)).toHaveLength(1);
     expect(template.html.match(/Sangguniang Kabataan of Barangay Pico/g)).toHaveLength(1);
+    expect(template.text).not.toContain("Queue Position");
+    expect(template.html).not.toContain("Queue Position");
   });
 
   it("sends the final edited message with an offer-specific idempotency key", async () => {
@@ -94,16 +95,16 @@ describe("SKEAP waitlist offers", () => {
     await sendWaitlistSlotOfferEmail({
       applicationId: "application-1",
       email: "applicant@example.com",
+      title: PHYSICAL_CROSS_MATCHING_TITLE,
       message,
       sentAt,
-      queuePosition: 3,
       deadline,
     });
 
     expect(mocks.sendEmail).toHaveBeenCalledWith(
       {},
       "applicant@example.com",
-      "A SKEAP scholarship slot is available",
+      PHYSICAL_CROSS_MATCHING_TITLE,
       expect.stringContaining(message),
       `waitlist-offer-application-1-${sentAt.toISOString()}`,
       expect.stringContaining(message),

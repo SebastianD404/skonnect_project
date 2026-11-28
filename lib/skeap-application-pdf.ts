@@ -9,10 +9,10 @@ import {
   rectangle,
   rgb,
   StandardFonts,
+  type PDFImage,
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
-import sharp from "sharp";
 import { formatSkeapPermanentAddress } from "@/lib/grantee-address";
 import { downloadPrivateDocument, getPrivateDocumentPath } from "@/lib/private-documents";
 import { getPhotoUploadGroup } from "@/lib/skeap-upload";
@@ -86,34 +86,27 @@ const PHOTO_X = (0.5 + 5.167) * 72;
 const PHOTO_TOP = 137;
 const PHOTO_SIZE = 2 * 72;
 
-function safeText(value: string | number | null | undefined) {
-  if (value === null || value === undefined) return "N/A";
-  const text = String(value).trim();
-  return text || "N/A";
+function toPdfSafeText(value: unknown, fallback = "N/A"): string {
+  if (value === null || value === undefined) return fallback;
+  const raw = String(value).trim();
+  if (!raw) return fallback;
+  return raw
+    .replace(/[•·]/g, "|")
+    .replace(/[–—]/g, "-")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/₱/g, "PHP ")
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
 }
 
 function titleCase(value: string | null | undefined) {
-  const text = safeText(value);
+  const text = toPdfSafeText(value);
   if (text.toLocaleLowerCase() === "n/a") return text;
   return text
     .toLocaleLowerCase()
     .replace(/(^|[\s-])(\p{L})/gu, (_match, separator: string, letter: string) =>
       `${separator}${letter.toLocaleUpperCase()}`
     );
-}
-
-function sanitizePdfText(value: string) {
-  return value
-    .replace(/\u00e2\u20ac[\u2122\u02dc]/g, "'")
-    .replace(/\u00e2\u20ac[\u0153\u009d]/g, '"')
-    .replace(/\u00e2\u20ac[\u201c\u201d]/g, "-")
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/[\u2018-\u201b]/g, "'")
-    .replace(/[\u201c-\u201f]/g, '"')
-    .replace(/\u2026/g, "...")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\x20-\x7e]/g, "");
 }
 
 function formattedDate(value: Date | string | null | undefined) {
@@ -181,20 +174,38 @@ function checkedStatus(value: boolean | null | undefined, profileValue?: string 
   return null;
 }
 
-async function fetchProfilePhoto(urls: string[]) {
-  const configuredSupabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
-    ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
-    : null;
+type PdfPhotoAsset = {
+  bytes: Uint8Array;
+  contentType: "image/png" | "image/jpeg";
+};
+
+function supportedPhotoType(contentType: string | null | undefined): PdfPhotoAsset["contentType"] | null {
+  const normalized = contentType?.split(";")[0]?.trim().toLowerCase();
+  return normalized === "image/png" || normalized === "image/jpeg" ? normalized : null;
+}
+
+async function fetchProfilePhoto(urls: string[]): Promise<PdfPhotoAsset | null> {
+  let configuredSupabaseHost: string | null = null;
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    try {
+      configuredSupabaseHost = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname;
+    } catch {
+      console.warn("Skipping the configured Supabase host because its URL is invalid.");
+    }
+  }
   for (const url of urls) {
     const privatePath = getPrivateDocumentPath(url);
     if (privatePath) {
       try {
         const file = await downloadPrivateDocument(privatePath);
-        const buffer = Buffer.from(await file.arrayBuffer());
-        await sharp(buffer).metadata();
-        return await sharp(buffer).resize(380, 380, { fit: "cover", position: "centre" }).jpeg({ quality: 90 }).toBuffer();
+        const contentType = supportedPhotoType(file.type);
+        if (!contentType) {
+          console.warn(`Skipping private SKEAP profile photo with unsupported content type "${file.type || "unknown"}".`);
+          continue;
+        }
+        return { bytes: new Uint8Array(await file.arrayBuffer()), contentType };
       } catch (error) {
-        console.warn("Skipping private SKEAP profile photo after a download or image validation failure.", error);
+        console.warn("Skipping private SKEAP profile photo after a download failure.", error);
         continue;
       }
     }
@@ -220,11 +231,14 @@ async function fetchProfilePhoto(urls: string[]) {
         console.warn(`Skipping SKEAP profile photo; storage returned HTTP ${response.status}.`);
         continue;
       }
-      const buffer = Buffer.from(await response.arrayBuffer());
-      await sharp(buffer).metadata();
-      return await sharp(buffer).resize(380, 380, { fit: "cover", position: "centre" }).jpeg({ quality: 90 }).toBuffer();
+      const contentType = supportedPhotoType(response.headers.get("content-type"));
+      if (!contentType) {
+        console.warn("Skipping SKEAP profile photo with an unsupported content type.");
+        continue;
+      }
+      return { bytes: new Uint8Array(await response.arrayBuffer()), contentType };
     } catch (error) {
-      console.warn("Skipping SKEAP profile photo after a fetch or image validation failure.", error);
+      console.warn("Skipping SKEAP profile photo after a fetch failure.", error);
     }
   }
   return null;
@@ -246,7 +260,7 @@ function drawFieldLine(
   underlineWidth: number,
   font: PDFFont
 ) {
-  const value = sanitizePdfText(text);
+  const value = toPdfSafeText(text);
   const lineStartX = placeholderX - 3;
   const lineEndX = placeholderX + underlineWidth;
   const lineY = templateBaseline - 2.5;
@@ -313,8 +327,17 @@ export async function generateSkeapApplicationPdf(
     application.photoFileUrl,
     context.avatarUrl,
   ].flatMap((value) => typeof value === "string" && value.trim() ? [value.trim()] : [])));
-  const photoBytes = await fetchProfilePhoto(photoCandidates);
-  const photo = photoBytes ? await pdf.embedJpg(photoBytes) : null;
+  let photo: PDFImage | null = null;
+  try {
+    const photoAsset = await fetchProfilePhoto(photoCandidates);
+    if (photoAsset) {
+      photo = photoAsset.contentType === "image/png"
+        ? await pdf.embedPng(photoAsset.bytes)
+        : await pdf.embedJpg(photoAsset.bytes);
+    }
+  } catch (error) {
+    console.warn("Unable to embed SKEAP applicant photo; generating the PDF without it.", error);
+  }
   const firstPage = pdf.getPage(0);
   const pageHeight = firstPage.getHeight();
   if (pdf.getPageCount() !== 2) {
@@ -368,14 +391,14 @@ export async function generateSkeapApplicationPdf(
 
   const fields: Array<[string, number, number, number]> = [
     [applicantName, 79.3, 459.2, 207.4],
-    [safeText(context.gender ?? application.gender), 343.9, 459.2, 48],
-    [safeText(context.age ?? application.age), 435.7, 459.2, 109.6],
+    [toPdfSafeText(context.gender ?? application.gender), 343.9, 459.2, 48],
+    [toPdfSafeText(context.age ?? application.age), 435.7, 459.2, 109.6],
     [titleCase(context.civilStatus ?? application.civilStatus), 111.3, 437.7, 175.5],
     [formattedDate(application.dateOfBirth), 374.2, 437.7, 171],
     [address, 153.9, 416.1, 392.8],
     [titleCase(application.placeOfBirth), 121.1, 394.5, 165.6],
-    [safeText(context.contactNumber ?? application.contactNumber), 390.3, 394.5, 151.6],
-    [(context.email ?? application.emailAddress)?.toLowerCase() ?? "N/A", 126.6, 373, 160.1],
+    [toPdfSafeText(context.contactNumber ?? application.contactNumber), 390.3, 394.5, 151.6],
+    [toPdfSafeText(context.email ?? application.emailAddress).toLowerCase(), 126.6, 373, 160.1],
     [normalizeSkeapSchoolName(titleCase(application.school)), 337.3, 373, 204.6],
     [course, 86.8, 351.4, 199.9],
     [titleCase(application.yearLevel), 368.1, 351.4, 173.8],
@@ -383,9 +406,9 @@ export async function generateSkeapApplicationPdf(
     [titleCase(application.mothersMaidenName), 428.4, 308.9, 116.9],
     [titleCase(application.fathersOccupation), 110.5, 287.3, 176.2],
     [titleCase(application.mothersOccupation), 366.6, 287.3, 178.7],
-    [safeText(application.fathersContact), 137.7, 265.9, 149.1],
-    [safeText(application.mothersContact), 393.7, 265.9, 151.6],
-    [safeText(application.totalFamilyMonthlyIncome), 205.6, 244.3, 86],
+    [toPdfSafeText(application.fathersContact), 137.7, 265.9, 149.1],
+    [toPdfSafeText(application.mothersContact), 393.7, 265.9, 151.6],
+    [toPdfSafeText(application.totalFamilyMonthlyIncome), 205.6, 244.3, 86],
   ];
   for (const [value, placeholderX, baseline, underlineWidth] of fields) {
     drawFieldLine(firstPage, value, baseline, placeholderX, underlineWidth, regular);
@@ -408,7 +431,7 @@ export async function generateSkeapApplicationPdf(
   for (const [level, fallbackSchool, fallbackYear, schoolX, schoolUnderlineWidth, yearUnderlineWidth, baseline] of history) {
     drawFieldLine(
       firstPage,
-      normalizeSkeapSchoolName(titleCase(safeText(
+      normalizeSkeapSchoolName(titleCase(toPdfSafeText(
         educationalValue(education, level, "school", fallbackSchool)
       ))),
       baseline,
@@ -418,7 +441,7 @@ export async function generateSkeapApplicationPdf(
     );
     drawFieldLine(
       firstPage,
-      safeText(educationalValue(education, level, "year", fallbackYear)),
+      toPdfSafeText(educationalValue(education, level, "year", fallbackYear)),
       baseline,
       463.8,
       yearUnderlineWidth,
@@ -450,7 +473,7 @@ export async function generateSkeapApplicationPdf(
     thickness: 0.85,
     color: rgb(0, 0, 0),
   });
-  const printedName = sanitizePdfText(applicantName.toLocaleUpperCase());
+  const printedName = toPdfSafeText(applicantName.toLocaleUpperCase());
   const printedNameSize = fitFontSize(printedName, regular, signatureLineEnd - signatureLineStart - 6);
   const printedNameWidth = regular.widthOfTextAtSize(printedName, printedNameSize);
   secondPage.drawText(printedName, {
@@ -464,7 +487,7 @@ export async function generateSkeapApplicationPdf(
   const submissionDateX = 128.8;
   const submissionDateEndX = 277.7;
   const submissionDateLineY = 600.76;
-  const submissionDate = sanitizePdfText(formattedDate(application.submittedAt));
+  const submissionDate = toPdfSafeText(formattedDate(application.submittedAt));
   const submissionDateSize = fitFontSize(
     submissionDate,
     regular,
@@ -528,6 +551,18 @@ export async function generateSkeapApplicationPdf(
     borderColor: rgb(0, 0, 0),
     borderWidth: 1,
   });
+  if (!photo) {
+    const placeholder = toPdfSafeText("2x2 Photo Unavailable");
+    const placeholderSize = fitFontSize(placeholder, regular, photoBox.width - 12);
+    const placeholderWidth = regular.widthOfTextAtSize(placeholder, placeholderSize);
+    firstPage.drawText(placeholder, {
+      x: photoBox.x + (photoBox.width - placeholderWidth) / 2,
+      y: photoBox.y + photoBox.height / 2,
+      size: placeholderSize,
+      font: regular,
+      color: rgb(0.35, 0.35, 0.35),
+    });
+  }
 
   const bytes = await pdf.save();
   const fallbackName = application.applicantName?.trim() || context.fullName?.trim() || applicantName;

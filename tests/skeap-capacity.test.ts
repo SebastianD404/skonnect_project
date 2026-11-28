@@ -68,7 +68,31 @@ describe("SKEAP scholarship capacity", () => {
     await expect(getSkeapMaxSlots(client)).resolves.toBe(55);
   });
 
+  it("preserves a configured zero-slot limit", async () => {
+    const client = {
+      systemSetting: {
+        findUnique: vi.fn().mockResolvedValue({ value: 0 }),
+      },
+    } as unknown as Parameters<typeof getSkeapMaxSlots>[0];
+
+    await expect(getSkeapMaxSlots(client)).resolves.toBe(0);
+  });
+
   it("rejects attempts to configure more than 55 slots", async () => {
-    await expect(setSkeapMaxSlots(56)).rejects.toThrow("between 1 and 55");
+    await expect(setSkeapMaxSlots(56)).rejects.toThrow("between 0 and 55");
+  });
+
+  it("allows configuring zero slots", async () => {
+    const upsert = vi.fn().mockResolvedValue({ value: 0 });
+    const client = {
+      systemSetting: { upsert },
+    } as unknown as Parameters<typeof setSkeapMaxSlots>[1];
+
+    await expect(setSkeapMaxSlots(0, client)).resolves.toEqual({ value: 0 });
+    expect(upsert).toHaveBeenCalledWith({
+      where: { key: "SKEAP_MAX_SLOTS" },
+      create: { key: "SKEAP_MAX_SLOTS", value: 0 },
+      update: { value: 0 },
+    });
   });
 });

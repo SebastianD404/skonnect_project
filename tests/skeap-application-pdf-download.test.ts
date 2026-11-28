@@ -80,7 +80,8 @@ describe("SKEAP application PDF download", () => {
         json: vi.fn().mockResolvedValue({ error: "Unauthorized" }),
       })
     );
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     const { result } = renderHook(() => useSkeapApplicationPdfDownload("/api/applications/1/download"));
     await act(async () => {
@@ -88,5 +89,11 @@ describe("SKEAP application PDF download", () => {
     });
 
     expect(result.current.downloadError).toBe("Unauthorized");
+    expect(result.current.isDownloadingPdf).toBe(false);
+    expect(consoleWarn).toHaveBeenCalledWith(
+      "SKEAP application PDF request was rejected:",
+      expect.any(Error),
+    );
+    expect(consoleError).not.toHaveBeenCalled();
   });
 });

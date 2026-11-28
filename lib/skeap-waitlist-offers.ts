@@ -12,10 +12,14 @@ import {
   lockSkeapCapacity,
 } from "@/lib/skeap-capacity";
 import { getSkeapWaitlistCycle } from "@/lib/skeap-waitlist-cycle";
+import {
+  buildPhysicalVerificationNoticeBody,
+  formatPhysicalVerificationDeadline,
+  PHYSICAL_CROSS_MATCHING_TITLE,
+} from "@/lib/skeap-physical-verification";
 
 const HOUR_MS = 60 * 60 * 1000;
 const REMINDER_OFFSETS_HOURS = [48, 24] as const;
-const OFFER_SUBJECT = "A SKEAP scholarship slot is available";
 const MANILA_TIME_ZONE = "Asia/Manila";
 const OFFICE_HOURS = "8:00 AM – 5:00 PM";
 const OFFICE_DAYS = "Monday – Friday";
@@ -137,7 +141,7 @@ export async function setSkeapWaitlistOfferDays(
     value > MAX_SKEAP_WAITLIST_OFFER_DAYS
   ) {
     throw new Error(
-      `Waitlist offer window must be a whole number between 1 and ${MAX_SKEAP_WAITLIST_OFFER_DAYS} days.`,
+      `Physical verification deadline window must be a whole number between 1 and ${MAX_SKEAP_WAITLIST_OFFER_DAYS} days.`,
     );
   }
 
@@ -163,21 +167,19 @@ function getSkeapDashboardUrl() {
 
 export function buildWaitlistOfferEmailTemplate({
   applicantName,
-  queuePosition,
-  waitlistOfferDays,
   expiresAt,
   dashboardUrl,
 }: {
   applicantName: string;
-  queuePosition: number;
-  waitlistOfferDays: number;
   expiresAt: Date;
   dashboardUrl: string;
 }) {
   const firstName = applicantName.trim().split(/\s+/)[0] || "SKEAP applicant";
   const safeFirstName = escapeEmailHtml(firstName);
-  const deadlineDate = formatWaitlistOfferDeadline(expiresAt);
+  const deadlineDate = formatPhysicalVerificationDeadline(expiresAt);
   const safeDeadlineDate = escapeEmailHtml(deadlineDate);
+  const verificationNotice = buildPhysicalVerificationNoticeBody(expiresAt);
+  const safeVerificationNotice = escapeEmailHtml(verificationNotice);
   const safeDashboardUrl = escapeEmailHtml(dashboardUrl);
   const documentList = VERIFICATION_DOCUMENTS
     .map((document) => `<li style="margin:0 0 9px;padding-left:2px;">${escapeEmailHtml(document)}</li>`)
@@ -185,10 +187,9 @@ export function buildWaitlistOfferEmailTemplate({
   const text = [
     `Hello ${firstName},`,
     "",
-    `Scholarship slot offer · Queue #${queuePosition}`,
-    "A SKEAP Scholarship Slot Is Available for You",
+    PHYSICAL_CROSS_MATCHING_TITLE,
     "",
-    `Submission Deadline: On or before ${deadlineDate} (${waitlistOfferDays} days)`,
+    verificationNotice,
     `Office Hours: ${OFFICE_SCHEDULE}`,
     `Venue: ${OFFICE_VENUE}`,
     "",
@@ -232,7 +233,7 @@ export function buildWaitlistOfferEmailTemplate({
                     </td>
                     <td class="offer-badge" align="right" style="text-align:right;">
                       <span style="display:inline-block;padding:7px 10px;border:1px solid #6ee7b7;border-radius:999px;background:#d1fae5;color:#065f46;font-size:10px;font-weight:bold;letter-spacing:.5px;line-height:14px;">
-                        SCHOLARSHIP SLOT OFFER · QUEUE #${queuePosition}
+                        SCHOLARSHIP SLOT OFFER
                       </span>
                     </td>
                   </tr>
@@ -242,9 +243,9 @@ export function buildWaitlistOfferEmailTemplate({
             <tr>
               <td class="offer-pad" style="padding:30px 36px 12px;">
                 <p style="margin:0 0 8px;font-size:15px;line-height:22px;color:#334155;">Hello ${safeFirstName},</p>
-                <h1 style="margin:0;font-size:25px;line-height:1.25;color:#0f172a;">A SKEAP Scholarship Slot Is Available for You</h1>
+                <h1 style="margin:0;font-size:25px;line-height:1.25;color:#0f172a;">${PHYSICAL_CROSS_MATCHING_TITLE}</h1>
                 <p style="margin:12px 0 0;font-size:14px;line-height:22px;color:#475569;">
-                  Your place in the waitlist has opened. Complete in-person verification at the Barangay Pico SK Office before the deadline to finalize your promotion.
+                  ${safeVerificationNotice}
                 </p>
               </td>
             </tr>
@@ -256,8 +257,8 @@ export function buildWaitlistOfferEmailTemplate({
                       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                         <tr>
                           <td class="offer-detail" width="50%" valign="top" style="width:50%;padding:0 10px 12px 0;">
-                            <p style="margin:0 0 5px;font-size:11px;font-weight:bold;letter-spacing:.6px;text-transform:uppercase;color:#64748b;">Submission Deadline</p>
-                            <p style="margin:0;font-size:14px;font-weight:bold;line-height:21px;color:#0f172a;">On or before ${safeDeadlineDate} (${waitlistOfferDays} days)</p>
+                            <p style="margin:0 0 5px;font-size:11px;font-weight:bold;letter-spacing:.6px;text-transform:uppercase;color:#64748b;">Physical Cross-Matching Deadline</p>
+                            <p style="margin:0;font-size:14px;font-weight:bold;line-height:21px;color:#0f172a;">${safeDeadlineDate} PHT</p>
                           </td>
                           <td class="offer-detail offer-detail-last" width="50%" valign="top" style="width:50%;padding:0 0 12px 10px;">
                             <p style="margin:0 0 5px;font-size:11px;font-weight:bold;letter-spacing:.6px;text-transform:uppercase;color:#64748b;">Office Hours</p>
@@ -318,26 +319,22 @@ export function buildWaitlistOfferEmailTemplate({
 }
 
 export function buildCustomWaitlistOfferEmailTemplate({
+  title = PHYSICAL_CROSS_MATCHING_TITLE,
   message,
   dashboardUrl,
-  queuePosition,
   deadline,
 }: {
+  title?: string;
   message: string;
   dashboardUrl: string;
-  queuePosition: number | null;
   deadline: Date;
 }) {
   const safeDashboardUrl = escapeEmailHtml(dashboardUrl);
   const formattedDeadline = new Intl.DateTimeFormat("en-US", {
     timeZone: MANILA_TIME_ZONE,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(deadline).replace(" at ", ", ");
-  const queuePositionLabel = `#${queuePosition ?? "—"}`;
+    dateStyle: "long",
+    timeStyle: "short",
+  }).format(deadline);
   const messageText = message.trim();
   const messageParagraphs = messageText
     .split(/\r?\n\s*\r?\n/)
@@ -352,9 +349,8 @@ export function buildCustomWaitlistOfferEmailTemplate({
     .map((paragraph) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#334155;">${escapeEmailHtml(paragraph).replace(/\r?\n/g, "<br>")}</p>`)
     .join("");
   const verificationDetails = [
-    ["Queue Position", queuePositionLabel],
-    ["Compliance Deadline", `${formattedDeadline} PHT`],
-    ["Location", "Barangay Pico Hall, La Trinidad, Benguet"],
+    ["Physical Cross-Matching Deadline", `${formattedDeadline} PHT`],
+    ["Location", "Barangay Pico Hall"],
     ["Documents", "Original / Certified True Copy (CTC) Requirements"],
   ] as const;
   const detailRows = verificationDetails.map(([label, value], index) => `
@@ -364,7 +360,7 @@ export function buildCustomWaitlistOfferEmailTemplate({
             </tr>`).join("");
   const plainText = [
     "SKEAP SCHOLARSHIP NOTICE",
-    "Scholarship Slot Available",
+    title,
     "",
     messageBodyText,
     "",
@@ -403,7 +399,7 @@ export function buildCustomWaitlistOfferEmailTemplate({
           <tr>
             <td class="offer-pad" style="padding:26px 28px 10px;">
               <p style="margin:0 0 6px;font-size:11px;font-weight:bold;letter-spacing:1px;color:#0891b2;">SKEAP SCHOLARSHIP NOTICE</p>
-              <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;color:#0f172a;">Scholarship Slot Available</h1>
+              <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;color:#0f172a;">${escapeEmailHtml(title)}</h1>
               ${messageHtml}
             </td>
           </tr>
@@ -442,29 +438,29 @@ export function buildCustomWaitlistOfferEmailTemplate({
 export async function sendWaitlistSlotOfferEmail({
   applicationId,
   email,
+  title,
   message,
   sentAt,
-  queuePosition,
   deadline,
 }: {
   applicationId: string;
   email: string;
+  title: string;
   message: string;
   sentAt: Date;
-  queuePosition: number | null;
   deadline: Date;
 }) {
   const template = buildCustomWaitlistOfferEmailTemplate({
+    title,
     message,
     dashboardUrl: getSkeapDashboardUrl(),
-    queuePosition,
     deadline,
   });
   const transporter = createGmailTransporter();
   return sendTransactionalEmail(
     transporter,
     email,
-    OFFER_SUBJECT,
+    title,
     template.text,
     `waitlist-offer-${applicationId}-${sentAt.toISOString()}`,
     template.html,
@@ -523,8 +519,7 @@ export async function processWaitlistOfferReminders(now = new Date()) {
         const subject = `SKEAP slot offer expires in ${offsetHours} hours`;
         const applicantName =
           application.applicantName || application.user.fullName || "SKEAP applicant";
-        const message =
-          `Your SKEAP slot offer expires on ${formatWaitlistOfferDeadline(expiresAt)}. Please present your Original / Certified True Copy (CTC) documents at the Barangay Pico SK Office during office hours: ${OFFICE_SCHEDULE}, before the deadline to finalize your promotion.`;
+        const message = `Reminder: ${buildPhysicalVerificationNoticeBody(expiresAt)}`;
 
         const existingInAppLog = await tx.reminderLog.findFirst({
           where: {

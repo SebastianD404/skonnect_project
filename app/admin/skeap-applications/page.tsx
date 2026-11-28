@@ -16,6 +16,7 @@ import {
   type PermanentSkeapRevocationRecord,
 } from "@/lib/skeap-application-guard";
 import { getPermanentlyDisqualifiedSkeapRecords } from "@/lib/skeap-permanent-disqualification-records";
+import { getSkeapWaitlistOfferDays } from "@/lib/skeap-waitlist-offers";
 import SkeapApplicationsClient from "./SkeapApplicationsClient";
 
 interface ApplicationMessage {
@@ -381,6 +382,7 @@ export default async function SkeapApplicationsPage({
     queueRows,
     focusedRows,
     capacitySnapshot,
+    defaultPhysicalVerificationDays,
   ] = await Promise.all([
     getSkeapAdminViewCounts(academicYearRange),
     getSkeapAdminQueueRows({ range: academicYearRange, filter: "queue", take: 16 }),
@@ -393,6 +395,7 @@ export default async function SkeapApplicationsPage({
         })
       : Promise.resolve([]),
     getSkeapCapacitySnapshot(),
+    getSkeapWaitlistOfferDays(),
   ]);
   const queueInquiryIds = queueRows.map((row) => row.inquiryId).filter((id): id is string => Boolean(id));
   const focusedInquiryId = focusedRows[0]?.inquiryId;
@@ -437,6 +440,7 @@ export default async function SkeapApplicationsPage({
         initialSelectedApplicationId={focusedApplication?.id}
         hasNextPage={hasNextPage}
         initialAcademicYear={initialAcademicYear}
+        defaultPhysicalVerificationDays={defaultPhysicalVerificationDays}
         initialCursor={
           hasNextPage && lastQueueRow?.inquiryId && lastQueueRow.inquiryCreatedAt
             ? { id: lastQueueRow.inquiryId, createdAt: lastQueueRow.inquiryCreatedAt.toISOString() }

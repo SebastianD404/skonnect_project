@@ -13,10 +13,14 @@ import AccountRequiredModal from "@/app/components/AccountRequiredModal";
 import { createBrowserClient } from "@/lib/supabase/browser";
 import type { PastGranteeReapplicationState } from "@/lib/past-grantee-reapplication";
 
+const DEFAULT_YOUTH_PORTAL_HERO_IMAGE = "/brgyhall.jpeg";
+
 export default function HomePageContent({
   initialHeroState: initialHeroStateProp,
+  initialHeroImageUrl,
 }: {
   initialHeroState?: PastGranteeReapplicationState;
+  initialHeroImageUrl?: string | null;
 }) {
   const initialHeroState = initialHeroStateProp ?? {
     userId: null,
@@ -37,6 +41,15 @@ export default function HomePageContent({
   const searchQuery = searchParams.toString();
   const { user, loading: authLoading } = useAuth();
   const [activeLink, setActiveLink] = useState<string>(pathname);
+  const [failedHeroImageUrl, setFailedHeroImageUrl] = useState<string | null>(null);
+  const imageError = Boolean(
+    initialHeroImageUrl && failedHeroImageUrl === initialHeroImageUrl,
+  );
+  const isCustomImage = Boolean(initialHeroImageUrl && !imageError);
+  const heroImageSrc =
+    initialHeroImageUrl && isCustomImage
+      ? initialHeroImageUrl
+      : DEFAULT_YOUTH_PORTAL_HERO_IMAGE;
   const [approvedKkProfileCount, setApprovedKkProfileCount] = useState<number | null>(null);
   const [activeScholarCount, setActiveScholarCount] = useState<number | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
@@ -378,28 +391,50 @@ export default function HomePageContent({
             </div>
 
             {/* Right Visual — Barangay Hall illustration */}
-              <div className="relative h-96 md:h-[480px] hidden lg:flex items-center justify-center">
+              <div className="relative h-96 md:h-[480px] w-full hidden lg:flex items-center justify-center">
                 
                 {/* Main card frame */}
                   <div className="relative w-full h-full rounded-3xl bg-gradient-to-br from-[#EEF3F8] to-[#E3ECF5] overflow-visible shadow-xl border border-white/60">
+                    <div
+                      className={`absolute inset-0 z-10 h-full w-full overflow-hidden rounded-3xl ${
+                        isCustomImage ? "p-0" : "p-3 sm:p-4"
+                      }`}
+                    >
+                      <img
+                        src={heroImageSrc}
+                        alt="Pico Barangay Hall"
+                        className={
+                          isCustomImage
+                            ? "relative z-10 w-full h-full object-cover object-[center_20%] opacity-100"
+                            : "w-full h-full object-contain opacity-100 select-none pointer-events-none"
+                        }
+                        style={
+                          isCustomImage
+                            ? undefined
+                            : {
+                                transform: "translateY(-31.5%) scale(2.05)",
+                                transformOrigin: "center center",
+                              }
+                        }
+                        onError={() => {
+                          if (initialHeroImageUrl && isCustomImage) {
+                            setFailedHeroImageUrl(initialHeroImageUrl);
+                          }
+                        }}
+                      />
+                    </div>
                     
                     {/* Subtle grid pattern background */}
-                    <div className="absolute inset-0 opacity-[0.08]" style={{
+                    <div className="pointer-events-none absolute inset-0 z-0 opacity-[0.08]" style={{
                       backgroundImage: `radial-gradient(#0F3D5C 1.5px, transparent 1.5px)`,
                       backgroundSize: '20px 20px'
                     }}></div>
 
                     {/* Soft sky gradient at top */}
-                    <div className="absolute top-0 left-0 right-0 h-2/3 bg-gradient-to-b from-[#B8D8F0]/60 to-transparent rounded-t-3xl"></div>
-                  {/* Building image */}
-                  <img
-                    src="/brgyhall.jpeg"
-                    alt="Pico Barangay Hall"
-                    className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-[88%] object-contain drop-shadow-[0_20px_40px_rgba(15,61,92,0.2)]"
-                  />
+                    <div className="pointer-events-none absolute top-0 left-0 right-0 z-0 h-2/3 bg-gradient-to-b from-[#B8D8F0]/30 to-transparent rounded-t-3xl"></div>
 
                   {/* Top-right badge — slightly outside frame */}
-                  <div className="absolute -top-4 -right-6 flex items-center gap-3 bg-white rounded-2xl px-4 py-3 shadow-xl border border-slate-100">
+                  <div className="absolute -top-4 -right-6 z-20 flex items-center gap-3 bg-white rounded-2xl px-4 py-3 shadow-xl border border-slate-100">
                     <div className="w-8 h-8 rounded-full bg-[#0F3D5C] flex items-center justify-center">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -415,7 +450,7 @@ export default function HomePageContent({
                   </div>
 
                   {/* Bottom-left badge — slightly outside frame */}
-                  <div className="absolute -bottom-4 -left-6 bg-[#0F3D5C] rounded-2xl px-4 py-3 shadow-xl max-w-[210px]">
+                  <div className="absolute -bottom-4 -left-6 z-20 bg-[#0F3D5C] rounded-2xl px-4 py-3 shadow-xl max-w-[210px]">
                     <div className="flex items-center gap-2 mb-1">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#86efac" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

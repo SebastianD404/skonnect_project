@@ -85,6 +85,10 @@ vi.mock("@/lib/grantee-archive-view", () => ({
   refreshInactiveGranteesView: vi.fn(),
 }));
 
+vi.mock("@/lib/active-grantees-mv", () => ({
+  refreshActiveGranteesMV: vi.fn(),
+}));
+
 vi.mock("@/lib/skeap-waitlist", () => ({
   reindexSkeapWaitlist: mocks.reindexWaitlist,
   getSkeapWaitlistSnapshot: mocks.getWaitlistSnapshot,
@@ -229,6 +233,27 @@ describe("SKEAP waitlist promotion", () => {
     expect(mocks.upsertGrantee).not.toHaveBeenCalled();
   });
 
+  it("does not promote when active grantees have reached the configured slot limit", async () => {
+    mocks.capacitySnapshot.mockResolvedValue({
+      activeCount: 55,
+      maxSlots: 55,
+      availableSlots: 0,
+      isFull: true,
+    });
+
+    const response = await POST(createRequest(true), {
+      params: Promise.resolve({ id: "application-1" }),
+    });
+
+    if (!response) throw new Error("Promotion endpoint did not return a response.");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "All 55 SKEAP slots are currently filled. The applicant remains WAITLISTED.",
+    });
+    expect(mocks.updateApplication).not.toHaveBeenCalled();
+    expect(mocks.upsertGrantee).not.toHaveBeenCalled();
+  });
+
   it("does not admit an applicant without an active slot offer", async () => {
     mocks.findApplication.mockResolvedValue({
       id: "application-1",
@@ -286,7 +311,7 @@ describe("SKEAP waitlist promotion", () => {
     });
     expect(mocks.updateUser).toHaveBeenCalledWith({
       where: { id: "user-1" },
-      data: { role: "GRANTEE" },
+      data: { role: "GRANTEE", hasSeenOnboarding: false },
     });
     expect(mocks.upsertGrantee).toHaveBeenCalledWith(expect.objectContaining({
       create: expect.objectContaining({

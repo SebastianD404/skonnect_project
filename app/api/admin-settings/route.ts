@@ -230,10 +230,15 @@ export async function POST(request: Request) {
 
   let parsedWaitlistOfferDays: number | undefined;
   if (rawWaitlistOfferDays !== undefined) {
-    const value = Number(rawWaitlistOfferDays);
+    const value =
+      typeof rawWaitlistOfferDays === "number"
+        ? rawWaitlistOfferDays
+        : typeof rawWaitlistOfferDays === "string" && rawWaitlistOfferDays.trim()
+          ? Number(rawWaitlistOfferDays)
+          : Number.NaN;
     if (!Number.isInteger(value) || value < 1 || value > 30) {
       return NextResponse.json(
-        { error: "Waitlist offer window must be a whole number between 1 and 30 days." },
+        { error: "Physical verification deadline window must be a whole number between 1 and 30 days." },
         { status: 400 },
       );
     }

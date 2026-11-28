@@ -52,7 +52,7 @@ export async function POST() {
       alreadyClosed: boolean;
       cycle: string;
       notifiedCount: number;
-      recipients: Array<{ userId: string; email: string; applicantName: string; position: number }>;
+      recipients: Array<{ userId: string; email: string; applicantName: string }>;
     };
 
     try {
@@ -87,10 +87,10 @@ export async function POST() {
         }
         if (waitlisted.length === 0) throw new Error("WAITLIST_EMPTY");
 
-        const recipients: Array<{ userId: string; email: string; applicantName: string; position: number }> = [];
+        const recipients: Array<{ userId: string; email: string; applicantName: string }> = [];
         for (const [index, application] of waitlisted.entries()) {
           const position = index + 1;
-          const message = `Thank you for applying. The slots are already full and closed. Your final position in the waitlist queue was #${position}.`;
+          const message = "Thank you for applying. This SKEAP waitlist cycle has closed with all scholarship slots filled.";
 
           await tx.skeapApplication.update({
             where: { id: application.id },
@@ -134,7 +134,6 @@ export async function POST() {
             userId: application.userId,
             email: application.user.email,
             applicantName: application.applicantName || application.user.fullName || "Applicant",
-            position,
           });
         }
 
@@ -196,7 +195,7 @@ export async function POST() {
               recipient.userId,
               recipient.email,
               NOTIFICATION_TITLE,
-              `Dear ${recipient.applicantName},\n\nThank you for applying. The slots are already full and closed. Your final position in the waitlist queue was #${recipient.position}.`,
+              `Dear ${recipient.applicantName},\n\nThis SKEAP waitlist cycle has closed with all scholarship slots filled. Thank you for applying.`,
             ),
           ),
         );

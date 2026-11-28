@@ -5,8 +5,8 @@ const sectionRows = [0, 1, 2, 3];
 export default function SettingsLoading() {
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 sm:gap-8">
-      <main role="status" aria-label="Loading settings" className="min-h-screen bg-[#F8FBFF]">
-        <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6">
+      <main role="status" aria-label="Loading settings" className="bg-[#F8FBFF]">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
           <header className="border-b border-slate-200 py-8">
             <SkeletonBar width="w-44" height="h-3" className="rounded-full bg-cyan-900/10" />
             <SkeletonBar width="w-72" height="h-10 sm:h-12" className="mt-3 max-w-full" />

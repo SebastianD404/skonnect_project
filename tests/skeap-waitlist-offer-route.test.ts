@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   findManualOfferNotifications: vi.fn(),
   findCurrentOfferNotifications: vi.fn(),
   updateApplication: vi.fn(),
+  updateNotifications: vi.fn(),
   notificationUpsert: vi.fn(),
   writeAuditLog: vi.fn(),
   sendEmail: vi.fn(),
@@ -46,13 +47,18 @@ vi.mock("@/lib/semester", () => ({
 }));
 vi.mock("@/lib/skeap-waitlist-offers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/skeap-waitlist-offers")>();
-  return { ...actual, sendWaitlistSlotOfferEmail: mocks.sendEmail };
+  return {
+    ...actual,
+    getSkeapWaitlistOfferDays: vi.fn().mockResolvedValue(7),
+    sendWaitlistSlotOfferEmail: mocks.sendEmail,
+  };
 });
 vi.mock("@/lib/application-admin-view-refresh", () => ({
   refreshSkeapApplicationsAdminView: mocks.refreshAdminView,
 }));
 
 import { POST } from "@/app/api/admin/skeap-applications/waitlist/[id]/offer/route";
+import { DELETE } from "@/app/api/admin/skeap-applications/waitlist/[id]/offer/route";
 
 const message = "Present your original / CTC documents at Barangay Pico Hall by the deadline.";
 
@@ -62,7 +68,7 @@ function createRequest(
   return new NextRequest("http://localhost/api/admin/skeap-applications/waitlist/application-1/offer", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(deadline ? { deadline, message } : { message }),
+    body: JSON.stringify(deadline ? { deadline, additionalMessage: message } : { additionalMessage: message }),
   });
 }
 
@@ -78,6 +84,7 @@ function createTransactionClient() {
         .mockImplementationOnce(mocks.findCurrentOfferNotifications)
         .mockImplementationOnce(mocks.findManualOfferNotifications),
       upsert: mocks.notificationUpsert,
+      updateMany: mocks.updateNotifications,
     },
   };
 }
@@ -106,6 +113,7 @@ describe("SKEAP manual waitlist slot offer", () => {
     mocks.findManualOfferNotifications.mockResolvedValue([]);
     mocks.findCurrentOfferNotifications.mockResolvedValue([]);
     mocks.updateApplication.mockResolvedValue({});
+    mocks.updateNotifications.mockResolvedValue({ count: 1 });
     mocks.notificationUpsert.mockResolvedValue({});
     mocks.writeAuditLog.mockResolvedValue({});
     mocks.sendEmail.mockResolvedValue(undefined);
@@ -129,7 +137,7 @@ describe("SKEAP manual waitlist slot offer", () => {
         waitlistOfferStatus: "OFFERED",
         waitlistOfferedAt: expect.any(String),
         waitlistOfferExpiresAt: deadline.toISOString(),
-        waitlistOfferMessage: message,
+        waitlistOfferMessage: expect.stringContaining(message),
       },
     });
     expect(mocks.updateApplication).toHaveBeenCalledWith({
@@ -137,25 +145,116 @@ describe("SKEAP manual waitlist slot offer", () => {
       data: expect.objectContaining({
         waitlistOfferStatus: "OFFERED",
         waitlistOfferExpiresAt: deadline,
+        physicalVerificationDeadline: deadline,
         waitlistOfferReminderSentAt: null,
       }),
     });
     expect(mocks.notificationUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ message }),
-      update: expect.objectContaining({ message, isRead: false }),
+      create: expect.objectContaining({
+        message: expect.stringContaining("Physical Document Cross-Matching Required"),
+      }),
+      update: expect.objectContaining({
+        message: expect.stringContaining("Physical Document Cross-Matching Required"),
+        isRead: false,
+      }),
     }));
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       action: "SKEAP_WAITLIST_SLOT_OFFERED",
       actorId: "admin-1",
       targetId: "application-1",
-      afterData: expect.objectContaining({ message }),
+      afterData: expect.objectContaining({
+        physicalVerificationDeadline: deadline,
+        message: expect.stringContaining(message),
+      }),
     }));
     expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
       applicationId: "application-1",
       email: "applicant@example.com",
-      message,
-      queuePosition: 1,
+      title: "Physical Document Cross-Matching Required",
+      message: expect.stringContaining(message),
       deadline,
+    }));
+  });
+
+  it("uses the updated cross-matching title when extending an existing offer", async () => {
+    const previousDeadline = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const deadline = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
+    mocks.findApplication.mockResolvedValue({
+      id: "application-1",
+      status: "WAITLISTED",
+      submittedAt: new Date("2026-10-01T00:00:00.000Z"),
+      applicantName: "Sample Applicant",
+      emailAddress: "applicant@example.com",
+      userId: "user-1",
+      waitlistOfferStatus: "OFFERED",
+      waitlistOfferedAt: new Date(),
+      waitlistOfferExpiresAt: previousDeadline,
+      waitlistPosition: 1,
+      user: { fullName: "Sample Applicant", email: "applicant@example.com" },
+    });
+    mocks.findCurrentOfferNotifications.mockResolvedValue([{ message: "Earlier notice" }]);
+
+    const response = await POST(createRequest(deadline.toISOString()), {
+      params: Promise.resolve({ id: "application-1" }),
+    });
+
+    if (!response) throw new Error("Offer endpoint did not return a response.");
+    expect(response.status).toBe(200);
+    expect(mocks.notificationUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
+        message: expect.stringContaining("Updated Physical Cross-Matching Deadline"),
+      }),
+    }));
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Updated Physical Cross-Matching Deadline",
+    }));
+  });
+
+  it("cancels an overdue offer without changing the applicant's queue position", async () => {
+    const offerExpiresAt = new Date(Date.now() - 60 * 60 * 1000);
+    mocks.findApplication.mockResolvedValue({
+      id: "application-1",
+      status: "WAITLISTED",
+      applicantName: "Sample Applicant",
+      userId: "user-1",
+      waitlistPosition: 3,
+      waitlistOfferStatus: "EXPIRED",
+      waitlistOfferExpiresAt: offerExpiresAt,
+    });
+
+    const response = await DELETE(
+      new Request("http://localhost/api/admin/skeap-applications/waitlist/application-1/offer", {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: "application-1" }) },
+    );
+
+    if (!response) throw new Error("Offer endpoint did not return a response.");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      application: { id: "application-1", waitlistPosition: 3 },
+    });
+    expect(mocks.updateApplication).toHaveBeenCalledWith({
+      where: { id: "application-1" },
+      data: {
+        waitlistOfferStatus: "NONE",
+        waitlistOfferedAt: null,
+        waitlistOfferExpiresAt: null,
+        physicalVerificationDeadline: null,
+        waitlistOfferReminderSentAt: null,
+      },
+    });
+    expect(mocks.updateNotifications).toHaveBeenCalledWith({
+      where: {
+        userId: "user-1",
+        sourceKey: `skeap-waitlist-offer:application-1:${offerExpiresAt.toISOString()}`,
+      },
+      data: expect.objectContaining({ isRead: false, readAt: null }),
+    });
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: "SKEAP_WAITLIST_SLOT_OFFER_CANCELED",
+      afterData: expect.objectContaining({ waitlistPosition: 3 }),
     }));
   });
 
@@ -228,7 +327,9 @@ describe("SKEAP manual waitlist slot offer", () => {
       }),
     });
     expect(mocks.notificationUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ message }),
+      create: expect.objectContaining({
+        message: expect.stringContaining("Updated Physical Cross-Matching Deadline"),
+      }),
     }));
     expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
   });

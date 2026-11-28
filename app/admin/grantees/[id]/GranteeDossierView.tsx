@@ -72,7 +72,7 @@ export default function GranteeDossierView({
   application: SerializableSkeapApplicationFormPayload | null;
   downloadHref?: string;
 }) {
-  const { isDownloading, downloadError, setDownloadError, download } =
+  const { isDownloadingPdf, downloadError, setDownloadError, download } =
     useSkeapApplicationPdfDownload(downloadHref);
   const applicationPhotoUrl = getPhotoUploadGroup(application?.uploadedFiles)?.url || application?.photoFileUrl;
   const profileAvatarUrl = grantee.avatarUrl && /^https?:\/\//i.test(grantee.avatarUrl) ? grantee.avatarUrl : null;
@@ -104,19 +104,19 @@ export default function GranteeDossierView({
             <button
               type="button"
               onClick={() => void download()}
-              disabled={isDownloading}
-              aria-busy={isDownloading}
+              disabled={isDownloadingPdf}
+              aria-busy={isDownloadingPdf}
               title="Download Application (PDF)"
               aria-label="Download Application (PDF)"
               className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-cyan-800 px-3 text-white shadow-sm transition-colors hover:bg-cyan-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
             >
-              {isDownloading ? (
+              {isDownloadingPdf ? (
                 <Loader2 className="h-4 w-4 animate-spin text-cyan-100" aria-hidden="true" />
               ) : (
                 <FileText className="h-4 w-4 text-cyan-100" aria-hidden="true" />
               )}
               <span className="text-xs font-semibold">
-                {isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}
+                {isDownloadingPdf ? "Generating PDF..." : "Download Application (PDF)"}
               </span>
             </button>
           ) : null}

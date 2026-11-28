@@ -50,7 +50,7 @@ export async function getSkeapMaxSlots(
         `SELECT "value" FROM "system_settings" WHERE "key" = '${SKEAP_MAX_SLOTS_KEY}' LIMIT 1`
       ))[0] ?? null;
 
-  return Math.min(Math.max(setting?.value ?? DEFAULT_SKEAP_MAX_SLOTS, 1), DEFAULT_SKEAP_MAX_SLOTS);
+  return Math.min(Math.max(setting?.value ?? DEFAULT_SKEAP_MAX_SLOTS, 0), DEFAULT_SKEAP_MAX_SLOTS);
 }
 
 export async function getSkeapCapacitySnapshot(
@@ -82,8 +82,8 @@ export async function setSkeapMaxSlots(
   value: number,
   client: typeof prisma | Prisma.TransactionClient = prisma
 ) {
-  if (!Number.isInteger(value) || value < 1 || value > DEFAULT_SKEAP_MAX_SLOTS) {
-    throw new Error(`SKEAP slot limit must be between 1 and ${DEFAULT_SKEAP_MAX_SLOTS}.`);
+  if (!Number.isInteger(value) || value < 0 || value > DEFAULT_SKEAP_MAX_SLOTS) {
+    throw new Error(`SKEAP slot limit must be between 0 and ${DEFAULT_SKEAP_MAX_SLOTS}.`);
   }
 
   const systemSetting = (client as {

@@ -59,7 +59,7 @@ export default function SkeapApplicationFormModal({
   statusBadge,
   embedded = false,
 }: ApplicationFormModalProps) {
-  const { isDownloading, downloadError, setDownloadError, download } =
+  const { isDownloadingPdf, downloadError, setDownloadError, download } =
     useSkeapApplicationPdfDownload(downloadHref);
 
   if (!isOpen) return null;
@@ -123,18 +123,18 @@ export default function SkeapApplicationFormModal({
               <button
                 type="button"
                 onClick={() => void download()}
-                disabled={isDownloading}
-                aria-busy={isDownloading}
+                disabled={isDownloadingPdf}
+                aria-busy={isDownloadingPdf}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:cursor-wait disabled:opacity-70"
                 title="Download Application (PDF)"
                 aria-label="Download Application (PDF)"
               >
-                {isDownloading ? (
+                {isDownloadingPdf ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <FileText className="h-4 w-4" aria-hidden="true" />
                 )}
-                {isDownloading ? "Preparing PDF..." : "Download Application (PDF)"}
+                {isDownloadingPdf ? "Generating PDF..." : "Download Application (PDF)"}
               </button>
             ) : null}
             {!embedded ? (

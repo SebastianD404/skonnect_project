@@ -24,7 +24,6 @@ import {
   getActiveSkeapEducationLevels,
   isSkeapApplicationBlockingReapplication,
 } from "@/lib/skeap-application-guard";
-import { getWaitlistQueuePosition } from "@/lib/skeap-applications";
 import { getAcademicYearDateRange, getCurrentAcademicYear } from "@/lib/semester";
 import { getSkeapWaitlistCycleState } from "@/lib/skeap-waitlist-cycle";
 import { getKKProfilingReviewStatus } from "@/lib/kk-profiling-review";
@@ -447,8 +446,6 @@ export default async function ProgramPage({ params, searchParams }: Props) {
   const status = slug && showStatusSection ? await getProgramStatus(slug) : null;
   let waitlistStatus = {
     isWaitlisted: false,
-    queuePosition: null as number | null,
-    totalWaitlisted: 0,
     isCycleClosedAndFull: false,
   };
   if (slug === "skeap-scholarship") {
@@ -468,11 +465,8 @@ export default async function ProgramPage({ params, searchParams }: Props) {
         select: { id: true },
       });
       if (waitlistedApplication) {
-        const queue = await getWaitlistQueuePosition(waitlistedApplication.id, cycle);
         waitlistStatus = {
           isWaitlisted: true,
-          queuePosition: queue?.position ?? null,
-          totalWaitlisted: queue?.totalWaitlisted ?? cycleState.totalWaitlisted,
           isCycleClosedAndFull: cycleState.isClosed,
         };
       }

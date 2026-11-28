@@ -5,7 +5,6 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import ApplicationReviewClient from "./ApplicationReviewClient";
 import { getApplicantUploadedFiles } from "@/lib/skeap-upload";
-import { getWaitlistQueuePosition } from "@/lib/skeap-applications";
 import { getSkeapWaitlistCycleState } from "@/lib/skeap-waitlist-cycle";
 import { getCurrentAcademicYear } from "@/lib/semester";
 
@@ -76,7 +75,9 @@ export default async function ApplicationPage({ params }: Props) {
           id: true,
           status: true,
           submittedAt: true,
-          waitlistFinalPosition: true,
+          waitlistOfferStatus: true,
+          waitlistOfferExpiresAt: true,
+          physicalVerificationDeadline: true,
           waitlistRemark: true,
           school: true,
           educationLevel: true,
@@ -165,26 +166,26 @@ export default async function ApplicationPage({ params }: Props) {
 
   let waitlistStatus: {
     isWaitlisted: boolean;
-    queuePosition: number | null;
-    totalWaitlisted: number;
     isCycleClosedAndFull: boolean;
+    offerStatus: "OFFERED" | null;
+    offerExpiresAt: string | null;
   } = {
     isWaitlisted: false,
-    queuePosition: null,
-    totalWaitlisted: 0,
     isCycleClosedAndFull: false,
+    offerStatus: null,
+    offerExpiresAt: null,
   };
   if (application.application?.status === "WAITLISTED") {
     const cycle = getCurrentAcademicYear(application.application.submittedAt);
-    const [queue, cycleState] = await Promise.all([
-      getWaitlistQueuePosition(application.application.id, cycle),
-      getSkeapWaitlistCycleState(cycle),
-    ]);
+    const cycleState = await getSkeapWaitlistCycleState(cycle);
+    const isOfferActive = application.application.waitlistOfferStatus === "OFFERED";
     waitlistStatus = {
       isWaitlisted: true,
-      queuePosition: application.application.waitlistFinalPosition ?? queue?.position ?? null,
-      totalWaitlisted: queue?.totalWaitlisted ?? cycleState.totalWaitlisted,
       isCycleClosedAndFull: cycleState.isClosed,
+      offerStatus: isOfferActive ? "OFFERED" : null,
+      offerExpiresAt: isOfferActive
+        ? application.application.waitlistOfferExpiresAt?.toISOString() ?? null
+        : null,
     };
   }
 
@@ -207,6 +208,7 @@ export default async function ApplicationPage({ params }: Props) {
               ? {
                   id: application.application.id,
                   status: application.application.status,
+                  physicalVerificationDeadline: application.application.physicalVerificationDeadline?.toISOString() ?? null,
                   waitlistRemark: application.application.waitlistRemark,
                   school: application.application.school ?? undefined,
                   educationLevel: application.application.educationLevel ?? undefined,

@@ -36,8 +36,6 @@ type Props = {
   showHelpAction?: boolean;
   waitlistStatus?: {
     isWaitlisted: boolean;
-    queuePosition: number | null;
-    totalWaitlisted: number;
     isCycleClosedAndFull: boolean;
   };
 };
@@ -249,8 +247,6 @@ export default function ProgramApplyClient({
   showHelpAction = false,
   waitlistStatus = {
     isWaitlisted: false,
-    queuePosition: null,
-    totalWaitlisted: 0,
     isCycleClosedAndFull: false,
   },
 }: Props) {

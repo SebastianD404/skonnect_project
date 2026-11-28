@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, FileCheck, Info, LoaderCircle, Mail, MoreHorizontal, Plus, Search, Send, Trash2, UserCheck, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileCheck, Info, LoaderCircle, Mail, MoreHorizontal, Pencil, Plus, Search, Send, Trash2, Undo2, UserCheck, X } from "lucide-react";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import type { SkeapWaitlistApplication, SkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { DEFAULT_SKEAP_MAX_SLOTS } from "@/lib/skeap-capacity-constants";
+import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
 import AdminPaginationControls from "../AdminPaginationControls";
 
@@ -30,40 +31,15 @@ function formatDate(value: string) {
   });
 }
 
-function getDefaultOfferDeadlineInput() {
+function getDefaultOfferDeadlineInput(days: number) {
   const manilaDate = new Date(Date.now() + PHT_OFFSET_MS);
-  manilaDate.setUTCDate(manilaDate.getUTCDate() + 7);
+  manilaDate.setUTCDate(manilaDate.getUTCDate() + days);
   manilaDate.setUTCHours(17, 0, 0, 0);
   return manilaDate.toISOString().slice(0, 16);
 }
 
-function toManilaDateTimeInput(value: string) {
-  return new Date(Date.parse(value) + PHT_OFFSET_MS).toISOString().slice(0, 16);
-}
-
 function manilaDateTimeInputToIso(value: string) {
   return new Date(`${value}:00+08:00`).toISOString();
-}
-
-function formatManilaDateTimeInput(value: string) {
-  return new Intl.DateTimeFormat("en-PH", {
-    timeZone: "Asia/Manila",
-    dateStyle: "long",
-    timeStyle: "short",
-  }).format(new Date(manilaDateTimeInputToIso(value)));
-}
-
-function getDefaultOfferMessage(
-  application: SkeapWaitlistApplication,
-  deadlineInput: string,
-) {
-  return `Dear ${application.applicantName},
-
-A SKEAP scholarship slot is now available for you (Queue Position #${application.waitlistPosition ?? "—"}).
-
-Please present your original / Certified True Copy (CTC) documents at the Barangay Pico Hall on or before ${formatManilaDateTimeInput(deadlineInput)} PHT to complete your physical verification.
-
-Sangguniang Kabataan of Barangay Pico`;
 }
 
 function OfferStatusBadge({
@@ -127,7 +103,8 @@ function OfferStatusBadge({
 
 function hasActiveOffer(application: SkeapWaitlistApplication) {
   return (
-    application.waitlistOfferStatus === "OFFERED" &&
+    (application.waitlistOfferStatus === "OFFERED" ||
+      application.waitlistOfferStatus === "EXPIRED") &&
     application.waitlistOfferExpiresAt !== null
   );
 }
@@ -181,9 +158,11 @@ async function readJsonResponse(response: Response) {
 
 export default function SkeapWaitlistClient({
   initialData,
+  defaultPhysicalVerificationDays,
   ageOutRemovedCount = 0,
 }: {
   initialData: SkeapWaitlistSnapshot;
+  defaultPhysicalVerificationDays: number;
   ageOutRemovedCount?: number;
 }) {
   const router = useRouter();
@@ -202,14 +181,11 @@ export default function SkeapWaitlistClient({
   const [selectedCandidate, setSelectedCandidate] = useState<SkeapWaitlistApplication | null>(null);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState<SkeapWaitlistApplication | null>(null);
+  const [pendingOfferCancellation, setPendingOfferCancellation] = useState<SkeapWaitlistApplication | null>(null);
   const [waitlistActionId, setWaitlistActionId] = useState<string | null>(null);
   const [offerApplicant, setOfferApplicant] = useState<SkeapWaitlistApplication | null>(null);
   const [offerDeadline, setOfferDeadline] = useState("");
   const [offerMessage, setOfferMessage] = useState("");
-  const [isCustomMessage, setIsCustomMessage] = useState(false);
-  const displayedOfferMessage = offerApplicant && offerDeadline && !isCustomMessage
-    ? getDefaultOfferMessage(offerApplicant, offerDeadline)
-    : offerMessage;
   const [sendingOffer, setSendingOffer] = useState(false);
   const [openActionsMenuId, setOpenActionsMenuId] = useState<string | null>(null);
   const [actionsMenuPosition, setActionsMenuPosition] = useState<{ top: number; left: number } | null>(null);
@@ -241,11 +217,6 @@ export default function SkeapWaitlistClient({
   const canIncreaseConfiguredCapacity =
     capacity.maxSlots < DEFAULT_SKEAP_MAX_SLOTS &&
     capacity.activeCount <= DEFAULT_SKEAP_MAX_SLOTS;
-  const capacityTooltip = isOverHardCapacity
-    ? "The hard 55-slot limit is exceeded. Review active records before promoting."
-    : canIncreaseConfiguredCapacity
-      ? "All configured slots are filled. The limit can be raised up to 55."
-      : "All 55 slots are filled. A slot must be freed before promotion.";
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_ADMIN_TABLE_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState("");
@@ -406,6 +377,17 @@ export default function SkeapWaitlistClient({
   }, [candidateQuery, isAddModalOpen]);
 
   async function saveCapacity() {
+    const nextMaxSlots = Number(slotLimitDraft);
+    if (
+      slotLimitDraft.trim() === "" ||
+      !Number.isInteger(nextMaxSlots) ||
+      nextMaxSlots < 0 ||
+      nextMaxSlots > DEFAULT_SKEAP_MAX_SLOTS
+    ) {
+      setActionError(`Enter a whole number between 0 and ${DEFAULT_SKEAP_MAX_SLOTS}.`);
+      return;
+    }
+
     setSavingCapacity(true);
     setToastMessage(null);
     setError(null);
@@ -414,12 +396,22 @@ export default function SkeapWaitlistClient({
       const response = await fetch("/api/admin/settings/slots", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value: Number(slotLimitDraft) }),
+        body: JSON.stringify({ value: nextMaxSlots }),
       });
       const body = await readJsonResponse(response);
       if (!response.ok) throw new Error(String(body.error || "Unable to update the slot limit."));
-      const maxSlots = Number(body.value);
-      setCapacity((current) => ({ ...current, maxSlots }));
+      const maxSlots = typeof body.value === "number" ? body.value : Number(body.value);
+      const activeCount = typeof body.activeCount === "number" ? body.activeCount : capacity.activeCount;
+      const nextOfferedCount = typeof body.offeredCount === "number" ? body.offeredCount : offeredCount;
+      const nextOpenSlotCount = typeof body.openSlotCount === "number"
+        ? body.openSlotCount
+        : isWaitlistClosed
+          ? 0
+          : Math.max(0, maxSlots - activeCount - nextOfferedCount);
+      setCapacity({ activeCount, maxSlots });
+      setOfferedCount(nextOfferedCount);
+      setOpenSlotCount(nextOpenSlotCount);
+      if (typeof body.isClosed === "boolean") setIsWaitlistClosed(body.isClosed);
       setCapacityWarning(false);
       setSlotLimitDraft(String(maxSlots));
       setEditingCapacity(false);
@@ -431,18 +423,17 @@ export default function SkeapWaitlistClient({
     }
   }
 
+  function cancelCapacityEdit() {
+    setEditingCapacity(false);
+    setSlotLimitDraft(String(capacity.maxSlots));
+    setActionError(null);
+  }
+
   function openOfferModal(application: SkeapWaitlistApplication) {
-    const hasOffer = hasActiveOffer(application);
-    const deadlineIsFuture = application.waitlistOfferExpiresAt !== null &&
-      countdownNow !== null &&
-      new Date(application.waitlistOfferExpiresAt).getTime() > countdownNow;
-    const deadlineInput = hasOffer && deadlineIsFuture && application.waitlistOfferExpiresAt
-      ? toManilaDateTimeInput(application.waitlistOfferExpiresAt)
-      : getDefaultOfferDeadlineInput();
+    const deadlineInput = getDefaultOfferDeadlineInput(defaultPhysicalVerificationDays);
     setOfferApplicant(application);
     setOfferDeadline(deadlineInput);
-    setOfferMessage(getDefaultOfferMessage(application, deadlineInput));
-    setIsCustomMessage(false);
+    setOfferMessage("");
     setActionError(null);
   }
 
@@ -487,9 +478,6 @@ export default function SkeapWaitlistClient({
 
   async function sendOffer() {
     if (!offerApplicant || !offerDeadline) return;
-    const messageToSend = isCustomMessage
-      ? offerMessage
-      : getDefaultOfferMessage(offerApplicant, offerDeadline);
     setSendingOffer(true);
     setActionError(null);
     setToastMessage(null);
@@ -499,11 +487,12 @@ export default function SkeapWaitlistClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           deadline: manilaDateTimeInputToIso(offerDeadline),
-          message: messageToSend,
+          additionalMessage: offerMessage.trim(),
         }),
       });
       const body = await readJsonResponse(response);
       if (!response.ok) throw new Error(String(body.error || "Unable to send the notice."));
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
       const updatedOffer = body.application;
       if (!isUpdatedWaitlistOffer(updatedOffer)) {
         throw new Error("The notice was sent, but the updated waitlist status was incomplete.");
@@ -574,6 +563,7 @@ export default function SkeapWaitlistClient({
         }
         throw new Error(message);
       }
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
       waitlistRefreshSequenceRef.current += 1;
       setApplications((current) =>
         current
@@ -632,6 +622,8 @@ export default function SkeapWaitlistClient({
       });
       const body = await readJsonResponse(response);
       if (!response.ok) throw new Error(String(body.error || "Unable to add applicant to the waitlist."));
+      window.localStorage.setItem("skonnect_waitlist_last_seen", new Date().toISOString());
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
       setIsAddModalOpen(false);
       setSelectedCandidate(null);
       setCandidateQuery("");
@@ -652,11 +644,36 @@ export default function SkeapWaitlistClient({
       const response = await fetch(`/api/admin/skeap-applications/waitlist/${application.id}`, { method: "DELETE" });
       const body = await readJsonResponse(response);
       if (!response.ok) throw new Error(String(body.error || "Unable to remove applicant from the waitlist."));
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
       setPendingRemoval(null);
       setToastMessage(`${application.applicantName} was removed from the waitlist and returned to pending review.`);
       await loadWaitlist();
     } catch (removeError) {
       setActionError(removeError instanceof Error ? removeError.message : "Unable to remove applicant from the waitlist.");
+    } finally {
+      setWaitlistActionId(null);
+    }
+  }
+
+  async function confirmCancelOffer() {
+    if (!pendingOfferCancellation) return;
+    const application = pendingOfferCancellation;
+    setWaitlistActionId(application.id);
+    setActionError(null);
+    setToastMessage(null);
+    try {
+      const response = await fetch(`/api/admin/skeap-applications/waitlist/${application.id}/offer`, {
+        method: "DELETE",
+      });
+      const body = await readJsonResponse(response);
+      if (!response.ok) throw new Error(String(body.error || "Unable to cancel the slot offer."));
+      window.dispatchEvent(new Event("admin-waitlist-updated"));
+      await loadWaitlist();
+      setPendingOfferCancellation(null);
+      setToastMessage("Offer canceled. Applicant returned to queue.");
+      router.refresh();
+    } catch (cancelError) {
+      setActionError(cancelError instanceof Error ? cancelError.message : "Unable to cancel the slot offer.");
     } finally {
       setWaitlistActionId(null);
     }
@@ -685,16 +702,79 @@ export default function SkeapWaitlistClient({
             <div className="flex flex-wrap items-center gap-3">
               <div
                 tabIndex={0}
-                className="min-w-0 whitespace-nowrap"
+                className="min-w-0"
                 aria-describedby="remaining-slots-tooltip"
                 aria-label={isOverConfiguredCapacity
                   ? `${capacity.activeCount} active records, ${capacity.maxSlots} slot limit, ${capacity.activeCount - capacity.maxSlots} over capacity`
                   : `${capacity.activeCount} of ${capacity.maxSlots} active slots; ${remainingSlots} slots remaining`}
               >
-                <span className="flex items-baseline">
-                  <span className={`text-xl font-bold leading-none ${isOverConfiguredCapacity ? "text-rose-700" : "text-[#086b7d]"}`}>{capacity.activeCount}</span>
-                  <span className="mx-1 text-xl font-bold leading-none text-slate-800">/</span>
-                  <span className="mr-2 text-xl font-bold leading-none text-slate-900">{capacity.maxSlots}</span>
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+                  <span className="flex items-baseline">
+                    <span className={`text-xl font-bold leading-none ${isOverConfiguredCapacity ? "text-rose-700" : "text-[#086b7d]"}`}>{capacity.activeCount}</span>
+                    <span className="mx-1 text-xl font-bold leading-none text-slate-800">/</span>
+                    {editingCapacity ? (
+                      <input
+                        type="number"
+                        min={0}
+                        max={DEFAULT_SKEAP_MAX_SLOTS}
+                        step={1}
+                        autoFocus
+                        value={slotLimitDraft}
+                        onChange={(event) => setSlotLimitDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            void saveCapacity();
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelCapacityEdit();
+                          }
+                        }}
+                        disabled={savingCapacity}
+                        aria-label="Maximum active SKEAP slots"
+                        className="h-8 w-[4.5rem] rounded-lg border border-slate-300 px-2 text-base font-bold leading-none text-slate-900 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100 disabled:bg-slate-100"
+                      />
+                    ) : (
+                      <>
+                        <span className="text-xl font-bold leading-none text-slate-900">{capacity.maxSlots}</span>
+                        <button
+                          type="button"
+                          aria-label="Edit active slots"
+                          title="Edit active slots"
+                          onClick={() => {
+                            setSlotLimitDraft(String(capacity.maxSlots));
+                            setActionError(null);
+                            setEditingCapacity(true);
+                          }}
+                          disabled={savingCapacity}
+                          className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-cyan-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </span>
+                  {editingCapacity ? (
+                    <span className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void saveCapacity()}
+                        disabled={savingCapacity}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {savingCapacity ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                        {savingCapacity ? "Saving..." : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelCapacityEdit}
+                        disabled={savingCapacity}
+                        className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : null}
                   <span className="text-[10px] font-semibold uppercase leading-none tracking-wider text-slate-400 sm:text-xs">
                     Active Slots
                   </span>
@@ -709,34 +789,6 @@ export default function SkeapWaitlistClient({
                 {offeredCount} Offered · {openSlotCount} Open
               </span>
             </div>
-            {canIncreaseConfiguredCapacity ? (
-              <>
-                <div className="mx-1 h-6 border-l border-slate-200" />
-                {!editingCapacity ? (
-                  <button type="button" onClick={() => setEditingCapacity(true)} className="whitespace-nowrap text-xs font-semibold text-slate-600 transition-colors hover:text-slate-900">
-                    Edit Slot Limit
-                  </button>
-                ) : (
-                  <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={DEFAULT_SKEAP_MAX_SLOTS}
-                      value={slotLimitDraft}
-                      onChange={(event) => setSlotLimitDraft(event.target.value)}
-                      className="h-9 w-20 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-900 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
-                      aria-label={`Maximum SKEAP slots, hard limit ${DEFAULT_SKEAP_MAX_SLOTS}`}
-                    />
-                    <button type="button" onClick={() => void saveCapacity()} disabled={savingCapacity} className="h-9 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">
-                      {savingCapacity ? "Saving..." : "Save Changes"}
-                    </button>
-                    <button type="button" onClick={() => { setEditingCapacity(false); setSlotLimitDraft(String(capacity.maxSlots)); }} disabled={savingCapacity} className="h-9 whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : null}
             <span
               id="remaining-slots-tooltip"
               role="tooltip"
@@ -964,7 +1016,7 @@ export default function SkeapWaitlistClient({
                 id={`waitlist-actions-${application.id}`}
                 role="menu"
                 aria-label={`${application.applicantName} actions`}
-                className="fixed z-50 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+                className="fixed z-50 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
                 style={{
                   top: actionsMenuPosition?.top ?? 0,
                   left: actionsMenuPosition?.left ?? 0,
@@ -981,7 +1033,7 @@ export default function SkeapWaitlistClient({
                         openPromotionModal(application);
                       }}
                       disabled={isCapacityExceeded || promotingId !== null || waitlistActionId !== null}
-                      title={isCapacityExceeded ? capacityTooltip : "Confirm physical CTCs and promote to Grantee"}
+                      title={isCapacityExceeded ? "No open active slots available" : "Confirm physical CTCs and promote to Grantee"}
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -999,6 +1051,20 @@ export default function SkeapWaitlistClient({
                     >
                       <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
                       Send Updated Notice
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        closeActionsMenu();
+                        setActionError(null);
+                        setPendingOfferCancellation(application);
+                      }}
+                      disabled={waitlistActionId !== null}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Cancel Offer (Return to Queue)
                     </button>
                     <div className="my-1 border-t border-slate-100" />
                   </>
@@ -1057,7 +1123,7 @@ export default function SkeapWaitlistClient({
             role="dialog"
             aria-modal="true"
             aria-labelledby="promote-modal-title"
-            className={`relative flex w-full max-w-sm flex-col items-center gap-3 overflow-hidden rounded-2xl border border-t-4 border-slate-200 bg-white p-5 text-center shadow-xl ring-1 ring-slate-900/5 animate-in zoom-in-95 fade-in duration-200 ${isPromotionBlockedByCapacity || !selectedApplicant.physicalDocumentsConfirmed ? "border-t-amber-500" : "border-t-emerald-500"}`}
+            className={`relative flex w-full max-w-sm flex-col items-center gap-3 overflow-hidden rounded-2xl border border-t-4 border-slate-200 bg-white p-5 text-center shadow-xl ring-1 ring-slate-900/5 animate-in zoom-in-95 fade-in duration-200 ${isPromotionBlockedByCapacity ? "border-t-amber-500" : !selectedApplicant.physicalDocumentsConfirmed ? "border-t-[#0D4F6B]" : "border-t-emerald-500"}`}
           >
             {isPromotionBlockedByCapacity ? (
               <>
@@ -1124,8 +1190,8 @@ export default function SkeapWaitlistClient({
               </>
             ) : !selectedApplicant.physicalDocumentsConfirmed ? (
               <>
-                <div className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-amber-50 ring-4 ring-amber-50/50">
-                  <FileCheck className="h-6 w-6 text-amber-600" aria-hidden="true" />
+                <div className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-teal-50 text-[#0D4F6B] ring-4 ring-teal-50/50">
+                  <FileCheck className="h-6 w-6" aria-hidden="true" />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <h3 id="promote-modal-title" className="text-[17px] font-black leading-tight text-slate-900">
@@ -1134,17 +1200,21 @@ export default function SkeapWaitlistClient({
                   <p className="px-2 text-[13px] leading-snug text-slate-500">
                     <span className="font-bold text-slate-900">{selectedApplicant.applicantName}</span> was waitlisted online but has not completed physical document verification. Have they presented their Certified True Copies (CTC) at the barangay hall?
                   </p>
-                  <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
+                  <p className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-xs text-slate-600">
                     {getPromotionOfferGuidance(selectedApplicant)}
                   </p>
                 </div>
-                <label className="flex w-full cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-left text-xs leading-relaxed text-slate-700">
+                <label className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-left text-xs leading-relaxed text-slate-700 transition-colors ${
+                  physicalVerificationConfirmed
+                    ? "border-emerald-500/60 bg-emerald-50/60"
+                    : "border-slate-200 bg-slate-50/70"
+                }`}>
                   <input
                     type="checkbox"
                     required
                     checked={physicalVerificationConfirmed}
                     onChange={(event) => setPhysicalVerificationConfirmed(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                    className="mt-0.5 h-4 w-4 flex-shrink-0 rounded border-slate-300 accent-emerald-600 focus:ring-emerald-600"
                   />
                   <span>I confirm I have physically verified the original/CTC documents.</span>
                 </label>
@@ -1153,14 +1223,18 @@ export default function SkeapWaitlistClient({
                     type="button"
                     onClick={() => void handleConfirmPromotion()}
                     disabled={!physicalVerificationConfirmed || promotingId !== null}
-                    className="w-full rounded-xl border border-indigo-600 bg-indigo-600 py-2.5 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={`w-full rounded-xl py-2.5 text-[13px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1 ${
+                      !physicalVerificationConfirmed || promotingId !== null
+                        ? "cursor-not-allowed bg-slate-200 text-slate-400"
+                        : "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
+                    }`}
                   >
                     {promotingId === selectedApplicant.id ? "Processing..." : "Verify & Promote to Grantee"}
                   </button>
                   <button
                     type="button"
                     onClick={closePromotionModal}
-                    className="w-full rounded-xl border border-slate-300 bg-white py-2 text-[13px] font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-[13px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200"
                   >
                     Cancel
                   </button>
@@ -1226,10 +1300,10 @@ export default function SkeapWaitlistClient({
             <header className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
               <div>
                 <h2 id="offer-slot-title" className="text-base font-bold text-slate-900">
-                  Send Slot Offer Notice
+                  {hasActiveOffer(offerApplicant) ? "Send Updated Notice" : "Send Notice"}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Review the deadline and customize the message before notifying this applicant.
+                  Set the deadline and review the required cross-matching instructions before notifying this applicant.
                 </p>
               </div>
               <button
@@ -1263,7 +1337,7 @@ export default function SkeapWaitlistClient({
               </dl>
 
               <label className="block">
-                <span className="text-sm font-semibold text-slate-800">Compliance Deadline <span className="text-xs font-medium text-slate-500">(Philippine Time)</span></span>
+                <span className="text-sm font-semibold text-slate-800">Physical Verification Deadline <span className="text-xs font-medium text-slate-500">(Philippine Time)</span></span>
                 <input
                   type="datetime-local"
                   value={offerDeadline}
@@ -1277,20 +1351,25 @@ export default function SkeapWaitlistClient({
                 <span className="mt-1 block text-xs text-slate-500">The deadline is stored and sent using Asia/Manila time.</span>
               </label>
 
+              <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4 text-sm leading-relaxed text-slate-700">
+                <p className="font-semibold text-teal-900">
+                  {buildPhysicalVerificationNoticeBody(
+                    manilaDateTimeInputToIso(offerDeadline),
+                  )}
+                </p>
+              </div>
+
               <label className="block">
-                <span className="text-sm font-semibold text-slate-800">Notification Message</span>
+                <span className="text-sm font-semibold text-slate-800">Additional message (optional)</span>
                 <textarea
-                  value={displayedOfferMessage}
-                  onChange={(event) => {
-                    setOfferMessage(event.target.value);
-                    setIsCustomMessage(true);
-                  }}
+                  value={offerMessage}
+                  onChange={(event) => setOfferMessage(event.target.value)}
                   rows={8}
                   maxLength={5000}
+                  placeholder="Add an optional note to include with the required instructions."
                   className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2.5 text-sm leading-relaxed text-slate-800 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
-                  required
                 />
-                <span className="mt-1 block text-right text-xs text-slate-400">{displayedOfferMessage.length}/5000</span>
+                <span className="mt-1 block text-right text-xs text-slate-400">{offerMessage.length}/5000</span>
               </label>
             </div>
             <footer className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-4">
@@ -1305,11 +1384,15 @@ export default function SkeapWaitlistClient({
               <button
                 type="button"
                 onClick={() => void sendOffer()}
-                disabled={sendingOffer || !offerDeadline || !displayedOfferMessage.trim()}
+                disabled={sendingOffer || !offerDeadline}
                 className="inline-flex items-center gap-2 rounded-lg bg-cyan-800 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-900 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {sendingOffer ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
-                {sendingOffer ? "Sending Notice..." : "Send Notice"}
+                {sendingOffer
+                  ? "Sending Notice..."
+                  : hasActiveOffer(offerApplicant)
+                    ? "Send Updated Notice"
+                    : "Send Notice"}
               </button>
             </footer>
           </section>
@@ -1427,6 +1510,57 @@ export default function SkeapWaitlistClient({
                 </button>
               </div>
             </footer>
+          </section>
+        </div>
+      ) : null}
+
+      {pendingOfferCancellation ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          onClick={() => {
+            if (waitlistActionId !== pendingOfferCancellation.id) setPendingOfferCancellation(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-offer-title"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="h-1.5 w-full bg-[#0D4F6B]" />
+            <div className="px-6 pb-6 pt-5 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-teal-50 text-[#0D4F6B]">
+                <Undo2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h2 id="cancel-offer-title" className="mt-4 text-lg font-bold tracking-tight text-slate-900">
+                Cancel Slot Offer?
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                <span className="font-semibold text-slate-900">{pendingOfferCancellation.applicantName}</span>&apos;s slot offer will be canceled and they will return to <span className="font-semibold text-slate-900">Waiting in Queue</span>, immediately freeing 1 slot.
+              </p>
+              <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => void confirmCancelOffer()}
+                  disabled={waitlistActionId !== null}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D4F6B] py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0A3D54] disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {waitlistActionId === pendingOfferCancellation.id
+                    ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    : null}
+                  {waitlistActionId === pendingOfferCancellation.id ? "Updating..." : "Yes, Return to Queue"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingOfferCancellation(null)}
+                  disabled={waitlistActionId !== null}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Keep Offer
+                </button>
+              </div>
+            </div>
           </section>
         </div>
       ) : null}

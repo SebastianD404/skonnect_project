@@ -748,7 +748,7 @@ export async function POST(request: NextRequest) {
         });
       }
       const applicantMessage = isWaitlisted
-        ? `Your SKEAP application has been received and placed on the waitlist at position ${waitlistPosition} because all ${capacity.maxSlots} scholarship slots are currently filled.`
+        ? "Your SKEAP application has been received and placed on the official waitlist because all scholarship slots for this cycle are currently filled."
         : "Applicant submitted a SKEAP application.";
       const inquiry = await tx.inquiry.create({
         data: {
@@ -776,8 +776,6 @@ export async function POST(request: NextRequest) {
         applicationId: application.id,
         inquiryId: inquiry.id,
         isWaitlisted,
-        waitlistPosition,
-        maxSlots: capacity.maxSlots,
       };
     });
 
@@ -787,9 +785,8 @@ export async function POST(request: NextRequest) {
       applicationId: created.applicationId,
       inquiryId: created.inquiryId,
       status: created.isWaitlisted ? "WAITLISTED" : "PENDING",
-      waitlistPosition: created.waitlistPosition,
       message: created.isWaitlisted
-        ? `Your application was successfully placed on the waitlist at position ${created.waitlistPosition} because all ${created.maxSlots} scholarship slots are currently filled.`
+        ? "All scholarship slots for this cycle are currently filled. Your application is on the official waitlist, and we will notify you via email and your portal if a slot opens up."
         : "Your SKEAP application was submitted successfully.",
     });
   } catch (error) {

@@ -13,10 +13,15 @@ import {
 } from "@/lib/skeap-waitlist-cycle";
 import { reindexSkeapWaitlist } from "@/lib/skeap-waitlist";
 import {
+  buildPhysicalVerificationNoticeBody,
+  PHYSICAL_CROSS_MATCHING_TITLE,
+  UPDATED_PHYSICAL_CROSS_MATCHING_TITLE,
+} from "@/lib/skeap-physical-verification";
+import {
+  getSkeapWaitlistOfferDays,
   getWaitlistOfferExpiresAt,
   sendWaitlistSlotOfferEmail,
 } from "@/lib/skeap-waitlist-offers";
-import { DEFAULT_SKEAP_WAITLIST_OFFER_DAYS } from "@/lib/skeap-capacity-constants";
 
 async function authorizeAdmin() {
   const supabase = await createClient();
@@ -39,6 +44,110 @@ function isIsoTimestamp(value: unknown): value is string {
   );
 }
 
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await authorizeAdmin();
+  if ("error" in auth) return auth.error;
+
+  const { id } = await params;
+  if (!id) return NextResponse.json({ error: "Application id is required." }, { status: 400 });
+
+  try {
+    const application = await prisma.$transaction(async (tx) => {
+      await lockSkeapCapacity(tx);
+      const current = await tx.skeapApplication.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          status: true,
+          applicantName: true,
+          userId: true,
+          waitlistPosition: true,
+          waitlistOfferStatus: true,
+          waitlistOfferExpiresAt: true,
+        },
+      });
+      if (!current) throw new Error("NOT_FOUND");
+      if (current.status !== SubmissionStatus.WAITLISTED) throw new Error("NOT_WAITLISTED");
+      if (
+        (current.waitlistOfferStatus !== "OFFERED" &&
+          current.waitlistOfferStatus !== "EXPIRED") ||
+        !current.waitlistOfferExpiresAt
+      ) {
+        throw new Error("SLOT_OFFER_NOT_ACTIVE");
+      }
+
+      const sourceKey = `skeap-waitlist-offer:${current.id}:${current.waitlistOfferExpiresAt.toISOString()}`;
+      await tx.skeapApplication.update({
+        where: { id: current.id },
+        data: {
+          waitlistOfferStatus: "NONE",
+          waitlistOfferedAt: null,
+          waitlistOfferExpiresAt: null,
+          physicalVerificationDeadline: null,
+          waitlistOfferReminderSentAt: null,
+        },
+      });
+      await tx.notification.updateMany({
+        where: { userId: current.userId, sourceKey },
+        data: {
+          message: "Your SKEAP slot offer was canceled by an administrator. You remain in the waitlist queue.",
+          isRead: false,
+          readAt: null,
+        },
+      });
+
+      await writeAuditLog(tx, {
+        action: "SKEAP_WAITLIST_SLOT_OFFER_CANCELED",
+        actorId: auth.user.id,
+        targetTable: "skeap_applications",
+        targetId: current.id,
+        beforeData: {
+          waitlistOfferStatus: current.waitlistOfferStatus,
+          waitlistOfferExpiresAt: current.waitlistOfferExpiresAt,
+          waitlistPosition: current.waitlistPosition,
+        },
+        afterData: {
+          waitlistOfferStatus: "NONE",
+          waitlistOfferedAt: null,
+          waitlistOfferExpiresAt: null,
+          waitlistPosition: current.waitlistPosition,
+        },
+        metadata: { applicantName: current.applicantName || "Applicant" },
+      });
+
+      return {
+        id: current.id,
+        applicantName: current.applicantName || "Applicant",
+        waitlistPosition: current.waitlistPosition,
+      };
+    });
+
+    let viewRefreshError: string | null = null;
+    try {
+      await refreshSkeapApplicationsAdminView();
+    } catch (error) {
+      viewRefreshError = "Offer was canceled, but the admin waitlist view could not be refreshed.";
+      console.error(viewRefreshError, error);
+    }
+
+    return NextResponse.json({
+      success: true,
+      application,
+      ...(viewRefreshError ? { viewRefreshError } : {}),
+    });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "UNKNOWN";
+    if (code === "NOT_FOUND") return NextResponse.json({ error: "Application not found." }, { status: 404 });
+    if (code === "NOT_WAITLISTED") return NextResponse.json({ error: "Application is not currently waitlisted." }, { status: 409 });
+    if (code === "SLOT_OFFER_NOT_ACTIVE") return NextResponse.json({ error: "This application does not have an active or overdue slot offer." }, { status: 409 });
+    console.error("Failed to cancel SKEAP waitlist slot offer:", error);
+    return NextResponse.json({ error: "Unable to cancel the slot offer." }, { status: 500 });
+  }
+}
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -51,26 +160,34 @@ export async function POST(
 
   const body: unknown = await request.json().catch(() => null);
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return NextResponse.json({ error: "A valid offer deadline and message are required." }, { status: 400 });
+    return NextResponse.json({ error: "A valid offer request is required." }, { status: 400 });
   }
   const payload = body as Record<string, unknown>;
   const requestedDeadline = payload.deadline;
   if (requestedDeadline !== undefined && !isIsoTimestamp(requestedDeadline)) {
     return NextResponse.json({ error: "Compliance deadline must be an ISO timestamp." }, { status: 400 });
   }
-  if (typeof payload.message !== "string" || !payload.message.trim() || payload.message.length > 5000) {
-    return NextResponse.json({ error: "Notification message must contain 1 to 5,000 characters." }, { status: 400 });
+  if (
+    payload.additionalMessage !== undefined &&
+    (typeof payload.additionalMessage !== "string" || payload.additionalMessage.length > 5000)
+  ) {
+    return NextResponse.json({ error: "Additional message must be 5,000 characters or fewer." }, { status: 400 });
   }
   const now = new Date();
-  const deadline = typeof requestedDeadline === "string"
-    ? new Date(requestedDeadline)
-    : getWaitlistOfferExpiresAt(now, DEFAULT_SKEAP_WAITLIST_OFFER_DAYS);
-  const message = payload.message.trim();
-  if (deadline.getTime() <= now.getTime()) {
-    return NextResponse.json({ error: "Compliance deadline must be in the future." }, { status: 400 });
-  }
+  const additionalMessage = typeof payload.additionalMessage === "string"
+    ? payload.additionalMessage.trim()
+    : "";
 
   try {
+    const deadline = typeof requestedDeadline === "string"
+      ? new Date(requestedDeadline)
+      : getWaitlistOfferExpiresAt(now, await getSkeapWaitlistOfferDays());
+    if (deadline.getTime() <= now.getTime()) {
+      return NextResponse.json({ error: "Compliance deadline must be in the future." }, { status: 400 });
+    }
+
+    let noticeTitle = PHYSICAL_CROSS_MATCHING_TITLE;
+    let message = "";
     const offer = await prisma.$transaction(async (tx) => {
       await lockSkeapCapacity(tx);
       const cycle = getSkeapWaitlistCycle();
@@ -106,6 +223,15 @@ export async function POST(
         (application.waitlistOfferStatus === "OFFERED" ||
           application.waitlistOfferStatus === "EXPIRED") &&
         application.waitlistOfferExpiresAt !== null;
+      noticeTitle = hasExistingOffer
+        ? UPDATED_PHYSICAL_CROSS_MATCHING_TITLE
+        : PHYSICAL_CROSS_MATCHING_TITLE;
+      message = [
+        noticeTitle,
+        "",
+        buildPhysicalVerificationNoticeBody(deadline),
+        ...(additionalMessage ? ["", additionalMessage] : []),
+      ].join("\n");
       const currentOfferNotifications = hasExistingOffer && application.waitlistOfferExpiresAt
         ? await tx.notification.findMany({
             where: {
@@ -159,6 +285,7 @@ export async function POST(
           waitlistOfferStatus: "OFFERED",
           waitlistOfferedAt: now,
           waitlistOfferExpiresAt: deadline,
+          physicalVerificationDeadline: deadline,
           waitlistOfferReminderSentAt: null,
         },
       });
@@ -187,6 +314,7 @@ export async function POST(
           waitlistOfferStatus: "OFFERED",
           waitlistOfferedAt: now,
           waitlistOfferExpiresAt: deadline,
+          physicalVerificationDeadline: deadline,
           message,
         },
         metadata: {
@@ -215,9 +343,9 @@ export async function POST(
         await sendWaitlistSlotOfferEmail({
           applicationId: offer.id,
           email: offer.email,
+          title: noticeTitle,
           message,
           sentAt: now,
-          queuePosition: offer.queuePosition,
           deadline,
         });
         emailSent = true;

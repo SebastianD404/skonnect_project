@@ -11,6 +11,7 @@ import {
   lockSkeapCapacity,
   setSkeapMaxSlots,
 } from "@/lib/skeap-capacity";
+import { getSkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 
 async function authorizeAdmin() {
   const supabase = await createClient();
@@ -39,34 +40,25 @@ export async function PATCH(request: Request) {
 
   const body = await request.json().catch(() => null);
   const value = typeof body?.value === "number" ? body.value : Number(body?.value);
-  if (!Number.isInteger(value) || value < 1 || value > DEFAULT_SKEAP_MAX_SLOTS) {
-    return NextResponse.json({ error: `Slot limit must be a whole number between 1 and ${DEFAULT_SKEAP_MAX_SLOTS}.` }, { status: 400 });
+  if (!Number.isInteger(value) || value < 0 || value > DEFAULT_SKEAP_MAX_SLOTS) {
+    return NextResponse.json({ error: `Slot limit must be a whole number between 0 and ${DEFAULT_SKEAP_MAX_SLOTS}.` }, { status: 400 });
   }
 
-  let saved: {
-    setting: { key: string; value: number; updatedAt: Date };
-  };
-  try {
-    saved = await prisma.$transaction(async (tx) => {
-      await lockSkeapCapacity(tx);
-      const capacity = await getSkeapCapacitySnapshot(tx);
-      if (value < capacity.activeCount) {
-        throw new Error("SLOT_LIMIT_BELOW_ACTIVE_COUNT");
-      }
-      const setting = await setSkeapMaxSlots(value, tx);
-      return { setting };
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message === "SLOT_LIMIT_BELOW_ACTIVE_COUNT") {
-      return NextResponse.json(
-        {
-          error: `The slot limit cannot be lowered below the current active SKEAP count. Reconcile active records first. The hard maximum remains ${DEFAULT_SKEAP_MAX_SLOTS}.`,
-        },
-        { status: 409 }
-      );
-    }
-    throw error;
-  }
+  const saved = await prisma.$transaction(async (tx) => {
+    await lockSkeapCapacity(tx);
+    const capacity = await getSkeapCapacitySnapshot(tx);
+    const waitlist = await getSkeapWaitlistSnapshot();
+    const setting = await setSkeapMaxSlots(value, tx);
+    return {
+      setting,
+      activeCount: capacity.activeCount,
+      offeredCount: waitlist.offeredCount,
+      openSlotCount: waitlist.isClosed
+        ? 0
+        : Math.max(0, value - capacity.activeCount - waitlist.offeredCount),
+      isClosed: waitlist.isClosed,
+    };
+  });
 
   revalidatePath("/");
   revalidatePath("/admin");
@@ -78,5 +70,9 @@ export async function PATCH(request: Request) {
     key: saved.setting.key,
     value: saved.setting.value,
     updatedAt: saved.setting.updatedAt.toISOString(),
+    activeCount: saved.activeCount,
+    offeredCount: saved.offeredCount,
+    openSlotCount: saved.openSlotCount,
+    isClosed: saved.isClosed,
   });
 }

@@ -1,4 +1,4 @@
-import { GranteeStatus, Role } from "@prisma/client";
+import { GranteeStatus, Role, SubmissionStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureProfile } from "@/lib/auth";
 import { getProfilingRegistrationCountByStatusSince, prisma } from "@/lib/prisma";
@@ -7,6 +7,8 @@ import {
   skeapApplicationInquiryWhere,
   supportInboxInquiryWhere,
 } from "@/lib/inquiries/filters";
+import { getAcademicYearDateRange } from "@/lib/semester";
+import { getSkeapWaitlistCycle } from "@/lib/skeap-waitlist-cycle";
 
 function getViewedAt(request: NextRequest, cookieName: string) {
   const value = request.cookies.get(cookieName)?.value;
@@ -23,6 +25,65 @@ function isTransientConnectionError(error: unknown) {
   return error instanceof Error &&
     /server has closed the connection|connection terminated unexpectedly|connection reset by peer|socket hang up/i
       .test(error.message);
+}
+
+async function getWaitlistCountSince(since: Date, rangeStart: Date, rangeEnd: Date) {
+  const activeEntries = await prisma.skeapApplication.findMany({
+    where: {
+      status: SubmissionStatus.WAITLISTED,
+      submittedAt: { gte: rangeStart, lt: rangeEnd },
+    },
+    select: {
+      id: true,
+      submittedAt: true,
+      inquiry: { select: { id: true } },
+    },
+  });
+  if (activeEntries.length === 0) return 0;
+
+  const applicationIds = activeEntries.map((entry) => entry.id);
+  const inquiryIds = activeEntries.flatMap((entry) => entry.inquiry ? [entry.inquiry.id] : []);
+  const [waitlistAdditionLogs, approvalLogs] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: {
+        action: "APPLICATION_ADDED_TO_WAITLIST",
+        targetTable: "skeap_applications",
+        targetId: { in: applicationIds },
+        createdAt: { gt: since },
+      },
+      select: { targetId: true },
+    }),
+    inquiryIds.length > 0
+      ? prisma.auditLog.findMany({
+          where: {
+            action: "APPLICATION_APPROVED",
+            targetTable: "inquiries",
+            targetId: { in: inquiryIds },
+            createdAt: { gt: since },
+          },
+          select: { targetId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const unreadApplicationIds = new Set(
+    activeEntries
+      .filter((entry) => entry.submittedAt > since)
+      .map((entry) => entry.id),
+  );
+  for (const log of waitlistAdditionLogs) {
+    unreadApplicationIds.add(log.targetId);
+  }
+
+  const applicationIdByInquiryId = new Map(
+    activeEntries.flatMap((entry) => entry.inquiry ? [[entry.inquiry.id, entry.id] as const] : []),
+  );
+  for (const log of approvalLogs) {
+    const applicationId = applicationIdByInquiryId.get(log.targetId);
+    if (applicationId) unreadApplicationIds.add(applicationId);
+  }
+
+  return unreadApplicationIds.size;
 }
 
 export async function GET(request: NextRequest) {
@@ -62,6 +123,11 @@ export async function GET(request: NextRequest) {
   ) {
     return NextResponse.json({ error: "Invalid Graduated Scholars viewed timestamp." }, { status: 400 });
   }
+  const queryWaitlistSince = new URL(request.url).searchParams.get("waitlistSince");
+  const waitlistSince = queryWaitlistSince ? new Date(queryWaitlistSince) : new Date(0);
+  if (queryWaitlistSince && Number.isNaN(waitlistSince.getTime())) {
+    return NextResponse.json({ error: "Invalid Waitlist viewed timestamp." }, { status: 400 });
+  }
   let inquiryLastViewed: Date | null;
   let skeapLastViewed: Date | null;
   let submissionsLastViewed: Date | null;
@@ -94,6 +160,11 @@ export async function GET(request: NextRequest) {
   };
 
   try {
+    const activeWaitlistRange = getAcademicYearDateRange(getSkeapWaitlistCycle());
+    if (!activeWaitlistRange) {
+      throw new Error("Unable to determine the active SKEAP waitlist cycle.");
+    }
+
     const loadCounts = () => Promise.all([
       prisma.inquiry.count({
         where: {
@@ -113,6 +184,7 @@ export async function GET(request: NextRequest) {
           createdAt: { gte: skeapLastViewed ?? startOfToday },
         },
       }),
+      getWaitlistCountSince(waitlistSince, activeWaitlistRange.start, activeWaitlistRange.end),
       prisma.submission.count({ where: { status: "PENDING", submittedAt: { gte: submissionsLastViewed ?? startOfToday } } }),
       getProfilingRegistrationCountByStatusSince(
         "Pending",
@@ -157,6 +229,7 @@ export async function GET(request: NextRequest) {
     const [
       openInquiryCount,
       skeapApplicationCount,
+      waitlistCount,
       pendingDocumentCount,
       pendingProfilingRegistrationCount,
       resubmittedProfilingRegistrationCount,
@@ -171,6 +244,7 @@ export async function GET(request: NextRequest) {
         counts: {
           openInquiryCount,
           skeapApplicationCount,
+          waitlistCount,
           pendingDocumentCount,
           profilingRegistrationCount:
             pendingProfilingRegistrationCount + resubmittedProfilingRegistrationCount,

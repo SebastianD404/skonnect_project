@@ -123,6 +123,7 @@ export const SKEAP_APPLICATION_SELECT = {
       totalFamilyMonthlyIncome: true,
       photoFileUrl: true,
       physicalDocumentsConfirmed: true,
+      physicalVerificationDeadline: true,
       uploadedFiles: true,
     },
   },
@@ -798,6 +799,7 @@ export function mapInquiryToApplication(
           emailAddress: inquiry.user?.email || inquiry.application.emailAddress || undefined,
           photoFileUrl: inquiry.application.photoFileUrl || undefined,
           physicalDocumentsConfirmed: inquiry.application.physicalDocumentsConfirmed,
+          physicalVerificationDeadline: inquiry.application.physicalVerificationDeadline?.toISOString() ?? null,
           uploadedFiles: inquiry.application.uploadedFiles ?? undefined,
         }
       : undefined,

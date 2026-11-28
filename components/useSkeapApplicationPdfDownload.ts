@@ -13,15 +13,16 @@ function isPayload(value: unknown): value is PdfDownloadPayload {
 }
 
 export function useSkeapApplicationPdfDownload(downloadHref?: string) {
-  const [isDownloading, setIsDownloading] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   async function download() {
-    if (!downloadHref || isDownloading) return;
+    if (!downloadHref || isDownloadingPdf) return;
 
-    setIsDownloading(true);
+    setIsDownloadingPdf(true);
     setDownloadError(null);
     let objectUrl: string | null = null;
+    let handledHttpError = false;
 
     try {
       const response = await fetch(downloadHref, { cache: "no-store" });
@@ -33,6 +34,7 @@ export function useSkeapApplicationPdfDownload(downloadHref?: string) {
       }
 
       if (!response.ok) {
+        handledHttpError = true;
         const message = isPayload(payload) && typeof payload.error === "string"
           ? payload.error
           : "Failed to generate PDF. Please try again.";
@@ -72,15 +74,19 @@ export function useSkeapApplicationPdfDownload(downloadHref?: string) {
       objectUrl = null;
       window.setTimeout(() => URL.revokeObjectURL(downloadedUrl), 1000);
     } catch (error) {
-      console.error("Failed to download SKEAP application PDF:", error);
+      if (handledHttpError) {
+        console.warn("SKEAP application PDF request was rejected:", error);
+      } else {
+        console.error("Failed to download SKEAP application PDF:", error);
+      }
       setDownloadError(
         error instanceof Error ? error.message : "Failed to generate PDF. Please try again."
       );
     } finally {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setIsDownloading(false);
+      setIsDownloadingPdf(false);
     }
   }
 
-  return { isDownloading, downloadError, setDownloadError, download };
+  return { isDownloadingPdf, downloadError, setDownloadError, download };
 }

@@ -92,6 +92,9 @@ export async function POST(
       await lockSkeapCapacity(tx);
       const currentCapacity = await getSkeapCapacitySnapshot(tx);
       maxSlots = currentCapacity.maxSlots;
+      if (currentCapacity.activeCount >= currentCapacity.maxSlots) {
+        throw new Error("CAPACITY_FULL");
+      }
       const application = await tx.skeapApplication.findUnique({
         where: { id },
         select: {

@@ -68,6 +68,7 @@ interface AdminSidebarProps {
 interface SidebarCounts {
   openInquiryCount: number;
   skeapApplicationCount: number;
+  waitlistCount: number;
   pendingDocumentCount: number;
   profilingRegistrationCount: number;
   pendingProfilingRegistrationCount: number;
@@ -80,6 +81,7 @@ interface SidebarCounts {
 
 const GRANTEES_LAST_VIEWED_KEY = "admin-grantees-last-viewed";
 const GRADUATED_GRANTEES_LAST_VIEWED_KEY = "admin-graduated-grantees-last-viewed";
+const WAITLIST_LAST_SEEN_KEY = "skonnect_waitlist_last_seen";
 const BADGE_SECTIONS = [
   { href: "/admin/inquiries", countKey: "openInquiryCount", cookie: "admin-inquiries-last-viewed" },
   { href: "/admin/skeap-applications", countKey: "skeapApplicationCount", cookie: "admin-skeap-applications-last-viewed" },
@@ -130,6 +132,7 @@ export default function AdminSidebar({
   const [liveCounts, setLiveCounts] = useState<SidebarCounts>({
     openInquiryCount,
     skeapApplicationCount,
+    waitlistCount: 0,
     pendingDocumentCount,
     profilingRegistrationCount,
     pendingProfilingRegistrationCount: 0,
@@ -140,6 +143,7 @@ export default function AdminSidebar({
     exitClearanceCount,
   });
   const countsRequest = useRef(false);
+  const refreshAfterCurrentRequest = useRef(false);
   const displayName = useMemo(
     () => deriveDisplayName(sessionUser?.fullName, sessionUser?.email),
     [sessionUser?.fullName, sessionUser?.email]
@@ -165,6 +169,12 @@ export default function AdminSidebar({
     setLiveCounts((current) => ({ ...current, [section.countKey]: 0 }));
   }, [setSectionViewedTimestamp]);
 
+  const markWaitlistViewed = useCallback(() => {
+    window.localStorage.setItem(WAITLIST_LAST_SEEN_KEY, new Date().toISOString());
+    setLiveCounts((current) => ({ ...current, waitlistCount: 0 }));
+    window.dispatchEvent(new Event("admin-waitlist-updated"));
+  }, []);
+
   useEffect(() => {
     let mounted = true;
     let controller: AbortController | null = null;
@@ -175,7 +185,11 @@ export default function AdminSidebar({
     if (activeBadgeSection) setSectionViewedTimestamp(activeBadgeSection.href);
 
     async function refreshCounts() {
-      if (!mounted || document.visibilityState !== "visible" || countsRequest.current) return;
+      if (!mounted || document.visibilityState !== "visible") return;
+      if (countsRequest.current) {
+        refreshAfterCurrentRequest.current = true;
+        return;
+      }
       countsRequest.current = true;
       controller = new AbortController();
 
@@ -189,7 +203,18 @@ export default function AdminSidebar({
         if (graduatedGranteesLastViewed) {
           queryParams.set("graduatedGranteesLastViewed", graduatedGranteesLastViewed);
         }
+        const storedWaitlistLastSeen = window.localStorage.getItem(WAITLIST_LAST_SEEN_KEY);
+        const waitlistLastSeen =
+          storedWaitlistLastSeen &&
+          !Number.isNaN(new Date(storedWaitlistLastSeen).getTime())
+            ? storedWaitlistLastSeen
+            : new Date().toISOString();
+        if (waitlistLastSeen !== storedWaitlistLastSeen) {
+          window.localStorage.setItem(WAITLIST_LAST_SEEN_KEY, waitlistLastSeen);
+        }
+        queryParams.set("waitlistSince", waitlistLastSeen);
         const query = queryParams.size ? `?${queryParams.toString()}` : "";
+        const requestedWaitlistSince = waitlistLastSeen;
         const response = await fetch(`/api/admin/sidebar-counts${query}`, {
           cache: "no-store",
           signal: controller.signal,
@@ -210,7 +235,15 @@ export default function AdminSidebar({
           data?.counts &&
           Object.values(data.counts).every((count) => Number.isInteger(count))
         ) {
-          setLiveCounts(data.counts as SidebarCounts);
+          const refreshedCounts = data.counts as SidebarCounts;
+          const waitlistLastSeenIsCurrent =
+            window.localStorage.getItem(WAITLIST_LAST_SEEN_KEY) === requestedWaitlistSince;
+          setLiveCounts((current) => ({
+            ...refreshedCounts,
+            waitlistCount: waitlistLastSeenIsCurrent
+              ? refreshedCounts.waitlistCount
+              : current.waitlistCount,
+          }));
         }
       } catch (error) {
         if (mounted && !controller.signal.aborted) {
@@ -218,6 +251,10 @@ export default function AdminSidebar({
         }
       } finally {
         countsRequest.current = false;
+        if (mounted && refreshAfterCurrentRequest.current) {
+          refreshAfterCurrentRequest.current = false;
+          void refreshCounts();
+        }
       }
     }
 
@@ -231,6 +268,7 @@ export default function AdminSidebar({
     window.addEventListener("admin-inquiries-updated", handleFocus);
     window.addEventListener("admin-submissions-updated", handleFocus);
     window.addEventListener("admin-graduates-updated", handleFocus);
+    window.addEventListener("admin-waitlist-updated", handleFocus);
     const handleKKProfilingViewed = () => markSectionViewed("/admin/kk-profiling");
     window.addEventListener("admin-kk-profiling-viewed", handleKKProfilingViewed);
     void refreshCounts();
@@ -239,15 +277,23 @@ export default function AdminSidebar({
       mounted = false;
       controller?.abort();
       countsRequest.current = false;
+      refreshAfterCurrentRequest.current = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("admin-inquiries-updated", handleFocus);
       window.removeEventListener("admin-submissions-updated", handleFocus);
       window.removeEventListener("admin-graduates-updated", handleFocus);
+      window.removeEventListener("admin-waitlist-updated", handleFocus);
       window.removeEventListener("admin-kk-profiling-viewed", handleKKProfilingViewed);
     };
   }, [markSectionViewed, pathname, router, setSectionViewedTimestamp]);
+
+  useEffect(() => {
+    if (cleanPath(pathname) !== "/admin/skeap-waitlist") return;
+    const timer = window.setTimeout(markWaitlistViewed, 0);
+    return () => window.clearTimeout(timer);
+  }, [markWaitlistViewed, pathname]);
 
   useEffect(() => {
     let mounted = true;
@@ -312,7 +358,7 @@ export default function AdminSidebar({
       items: [
         { label: "Active Grantees", href: "/admin/grantees", icon: GraduationCap, badge: liveCounts.newGranteeCount },
         { label: "SKEAP Applications", href: "/admin/skeap-applications", icon: FileText, badge: liveCounts.skeapApplicationCount },
-        { label: "Waitlist", href: "/admin/skeap-waitlist", icon: Clock },
+        { label: "Waitlist", href: "/admin/skeap-waitlist", icon: Clock, badge: liveCounts.waitlistCount },
         { label: "Grantee Submissions", href: "/admin/grantee-submissions", icon: FileCheck, badge: liveCounts.pendingDocumentCount },
         { label: "Term Schedules", href: "/admin/term-schedules", icon: CalendarClock },
         { label: "Non-Compliant", href: "/admin/skeap/non-compliant", icon: AlertTriangle },
@@ -400,6 +446,7 @@ export default function AdminSidebar({
                   href={targetHref}
                   onClick={() => {
                     markSectionViewed(item.href);
+                    if (item.href === "/admin/skeap-waitlist") markWaitlistViewed();
                     setMobileOpen(false);
                   }}
                   tabIndex={mobileOpen ? 0 : -1}
@@ -422,6 +469,8 @@ export default function AdminSidebar({
                           ? `${badgeCount} profiling applications need review`
                           : item.href === "/admin/grantees/records"
                             ? `${badgeCount} new graduated scholars`
+                            : item.href === "/admin/skeap-waitlist"
+                              ? `${badgeCount} active waitlist entries`
                           : undefined
                       }
                     >
@@ -459,7 +508,10 @@ export default function AdminSidebar({
                     <Link
                       key={item.label}
                       href={targetHref}
-                      onClick={() => markSectionViewed(item.href)}
+                      onClick={() => {
+                        markSectionViewed(item.href);
+                        if (item.href === "/admin/skeap-waitlist") markWaitlistViewed();
+                      }}
                       aria-current={isActive ? "page" : undefined}
                       className={`group flex items-center gap-2.5 rounded-2xl border-l-4 px-3 py-2 text-sm transition ${
                         isActive
@@ -484,6 +536,8 @@ export default function AdminSidebar({
                               ? `${item.badge} profiling applications need review`
                               : item.href === "/admin/grantees/records"
                                 ? `${item.badge} new graduated scholars`
+                                : item.href === "/admin/skeap-waitlist"
+                                  ? `${item.badge} active waitlist entries`
                               : undefined
                           }
                         >
