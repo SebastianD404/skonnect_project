@@ -79,6 +79,11 @@ export type BackupRestoreSummary = {
   updated: number;
   skipped: number;
 };
+export type BackupReadinessSummary = {
+  isHealthy: boolean;
+  lastBackupAt: string | null;
+  formattedTimestamp: string;
+};
 
 type BackupRow = Record<string, unknown>;
 type BackupData = Record<BackupTable, BackupRow[]>;
@@ -108,6 +113,34 @@ export class BackupRestoreCommittedError extends Error {
     super("Backup data was restored, but refreshing the admin application views failed.");
     this.name = "BackupRestoreCommittedError";
   }
+}
+
+export async function getBackupReadinessSummary(): Promise<BackupReadinessSummary> {
+  const latestBackup = await prisma.backupLog.findFirst({
+    where: { status: BackupStatus.COMPLETED },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const lastBackupAt = latestBackup?.createdAt ?? null;
+
+  return {
+    isHealthy:
+      lastBackupAt !== null &&
+      Date.now() - lastBackupAt.getTime() <= 26 * 60 * 60 * 1000,
+    lastBackupAt: lastBackupAt?.toISOString() ?? null,
+    formattedTimestamp: lastBackupAt
+      ? `${new Intl.DateTimeFormat("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "Asia/Manila",
+        })
+          .format(lastBackupAt)
+          .replace(" at ", ", ")} PHT`
+      : "No backups recorded yet",
+  };
 }
 
 function createFileName(date: Date) {

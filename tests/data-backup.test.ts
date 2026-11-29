@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  findFirst: vi.fn(),
   deleteMany: vi.fn(),
   removeScheduledBackupFiles: vi.fn(),
 }));
@@ -12,6 +13,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     backupLog: {
       findMany: mocks.findMany,
+      findFirst: mocks.findFirst,
       deleteMany: mocks.deleteMany,
     },
   },
@@ -28,6 +30,7 @@ vi.mock("@/lib/data-backup-storage", () => ({
 
 import {
   backupTableNames,
+  getBackupReadinessSummary,
   parseAndVerifyBackupSnapshot,
   pruneAutomatedBackupHistory,
 } from "@/lib/data-backup";
@@ -57,6 +60,10 @@ function createSnapshot() {
 describe("backup snapshot verification", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("verifies the checksum and table counts of a supported snapshot", () => {
@@ -124,6 +131,38 @@ describe("backup snapshot verification", () => {
     ]);
     expect(mocks.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["old-completed"] } },
+    });
+  });
+
+  it("uses the latest completed backup and treats the 26-hour boundary as healthy", async () => {
+    const lastBackupAt = new Date("2026-11-28T16:07:00.000Z");
+    mocks.findFirst.mockResolvedValue({ createdAt: lastBackupAt });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(lastBackupAt.getTime() + 26 * 60 * 60 * 1000));
+
+    await expect(getBackupReadinessSummary()).resolves.toEqual({
+      isHealthy: true,
+      lastBackupAt: lastBackupAt.toISOString(),
+      formattedTimestamp: "Nov 29, 2026, 12:07 AM PHT",
+    });
+    vi.setSystemTime(new Date(Date.now() + 1));
+    await expect(getBackupReadinessSummary()).resolves.toMatchObject({
+      isHealthy: false,
+    });
+    expect(mocks.findFirst).toHaveBeenCalledWith({
+      where: { status: "COMPLETED" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+  });
+
+  it("marks the summary unhealthy when no completed snapshot exists", async () => {
+    mocks.findFirst.mockResolvedValue(null);
+
+    await expect(getBackupReadinessSummary()).resolves.toEqual({
+      isHealthy: false,
+      lastBackupAt: null,
+      formattedTimestamp: "No backups recorded yet",
     });
   });
 });

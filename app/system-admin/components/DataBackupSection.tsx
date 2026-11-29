@@ -39,9 +39,12 @@ type BackupHistoryItem = {
 };
 
 type BackupOverview = {
-  serverNow: string;
   recentBackups: BackupHistoryItem[];
-  lastSuccessfulBackupAt: string | null;
+  backupReadiness: {
+    isHealthy: boolean;
+    lastBackupAt: string | null;
+    formattedTimestamp: string;
+  } | null;
   currentPhtHour: number;
   currentPhtMinute: number;
   scheduledBackupToday: boolean;
@@ -143,14 +146,6 @@ function getLatestCronError(backups: BackupHistoryItem[]) {
   return latestCronBackup?.status === "FAILED" ? latestCronBackup.errorMessage : null;
 }
 
-function hasRecentBackup(overview: BackupOverview | null) {
-  if (!overview?.lastSuccessfulBackupAt) return false;
-  const latestBackupAt = new Date(overview.lastSuccessfulBackupAt).getTime();
-  const serverNow = new Date(overview.serverNow).getTime();
-  const age = serverNow - latestBackupAt;
-  return Number.isFinite(age) && age >= 0 && age < 24 * 60 * 60 * 1000;
-}
-
 export default function DataBackupSection() {
   const router = useRouter();
   const [overview, setOverview] = useState<BackupOverview | null>(null);
@@ -220,7 +215,7 @@ export default function DataBackupSection() {
   const protectedRecordCount = overview?.liveRecordCounts
     ? Object.values(overview.liveRecordCounts).reduce((total, count) => total + count, 0)
     : null;
-  const backedUpRecently = hasRecentBackup(overview);
+  const backedUpRecently = overview?.backupReadiness?.isHealthy ?? false;
   const filteredBackups = (overview?.recentBackups ?? []).filter((backup) => {
     if (historyFilter === "ALL") return true;
     return backup.type === historyFilter;
@@ -464,7 +459,9 @@ export default function DataBackupSection() {
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Last Backup</p>
             <p className="mt-1.5 text-sm font-semibold text-slate-900">
-              {loading ? "Loading…" : formatDate(overview?.lastSuccessfulBackupAt ?? null)}
+              {loading
+                ? "Loading…"
+                : overview?.backupReadiness?.formattedTimestamp ?? "No backups recorded yet"}
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">

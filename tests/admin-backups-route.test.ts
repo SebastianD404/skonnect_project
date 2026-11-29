@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   findFirst: vi.fn(),
+  getBackupReadinessSummary: vi.fn(),
   getLiveBackupRecordCounts: vi.fn(),
   getSystemBackupAdmin: vi.fn(),
 }));
@@ -16,6 +17,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/data-backup", () => ({
+  getBackupReadinessSummary: mocks.getBackupReadinessSummary,
   getLiveBackupRecordCounts: mocks.getLiveBackupRecordCounts,
 }));
 vi.mock("@/lib/system-backup-auth", () => ({
@@ -32,6 +34,11 @@ describe("/api/admin/backups", () => {
     mocks.getSystemBackupAdmin.mockResolvedValue({ admin: { id: "admin-1" } });
     mocks.findMany.mockResolvedValue([]);
     mocks.findFirst.mockResolvedValue(null);
+    mocks.getBackupReadinessSummary.mockResolvedValue({
+      isHealthy: false,
+      lastBackupAt: null,
+      formattedTimestamp: "No backups recorded yet",
+    });
     mocks.getLiveBackupRecordCounts.mockResolvedValue({ users: 3839 });
   });
 
@@ -48,6 +55,7 @@ describe("/api/admin/backups", () => {
     expect(response.status).toBe(200);
     expect(body.error).toBe("Unable to load backup history.");
     expect(body.recentBackups).toEqual([]);
+    expect(body.backupReadiness).toBeNull();
     expect(body.liveRecordCounts).toEqual({ users: 3839 });
     expect(body.schedulerStatus).toBe("UNKNOWN");
   });

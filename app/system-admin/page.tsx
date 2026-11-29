@@ -18,6 +18,7 @@ import {
   aggregateAuditActivityModules,
   normalizeAuditActivityModule,
 } from "@/lib/system-admin-activity";
+import { getBackupReadinessSummary } from "@/lib/data-backup";
 
 export const dynamic = "force-dynamic";
 
@@ -212,7 +213,7 @@ export default async function SystemAdminDashboardPage() {
     recentAudits,
     roleCounts,
     activityRows,
-    latestBackup,
+    automatedBackups,
     knowledgeDocumentRows,
     totalAudit7d,
     securityAlerts7d,
@@ -261,13 +262,7 @@ export default async function SystemAdminDashboardPage() {
       GROUP BY 1, 2, 3
       ORDER BY 1 ASC
     `,
-    prisma.auditLog.findFirst({
-      where: {
-        action: { in: ["SYSTEM_BACKUP_CREATED", "BACKUP_CREATED"] },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
+    getBackupReadinessSummary(),
     prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*)::bigint AS count
       FROM chat_embeddings
@@ -321,11 +316,6 @@ export default async function SystemAdminDashboardPage() {
     checkStorageReachable(),
   ]);
 
-  const backupAgeMs = latestBackup
-    ? now.getTime() - latestBackup.createdAt.getTime()
-    : null;
-  const isBackupFresh =
-    backupAgeMs !== null && backupAgeMs >= 0 && backupAgeMs <= 48 * 60 * 60 * 1000;
   const knowledgeCount = Number(knowledgeDocumentRows[0]?.count ?? 0);
   const auditEntriesCount = Number(auditEntriesRows[0]?.count ?? 0);
   const roleMap = new Map(roleCounts.map((item) => [item.role, item._count.role]));
@@ -407,10 +397,7 @@ export default async function SystemAdminDashboardPage() {
         totalUsers={totalUsers}
         totalEvents={totalEvents}
         readiness={{
-          latestBackupLabel: latestBackup
-            ? formatPhtTimestamp(latestBackup.createdAt)
-            : "No backup recorded",
-          isBackupFresh,
+          automatedBackups,
           knowledgeCount,
           isKnowledgeActive: knowledgeCount > 0,
           isEmailConfigured: isEmailConfiguredValue,

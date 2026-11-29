@@ -2,7 +2,10 @@ import { BackupStatus, BackupTrigger } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getSystemBackupAdmin } from "@/lib/system-backup-auth";
 import { prisma } from "@/lib/prisma";
-import { getLiveBackupRecordCounts } from "@/lib/data-backup";
+import {
+  getBackupReadinessSummary,
+  getLiveBackupRecordCounts,
+} from "@/lib/data-backup";
 import {
   getPhtDayBounds,
   getPhtTime,
@@ -35,12 +38,12 @@ export async function GET() {
       storagePath: string | null;
       errorMessage: string | null;
     }> = [];
-    let lastSuccessfulBackupAt: Date | null = null;
+    let backupReadiness: Awaited<ReturnType<typeof getBackupReadinessSummary>> | null = null;
     let todayScheduledBackups: Array<{ status: BackupStatus; createdAt: Date }> = [];
     let historyError: string | null = null;
 
     try {
-      [recentBackups, lastSuccessfulBackupAt] = await Promise.all([
+      [recentBackups, backupReadiness] = await Promise.all([
         prisma.backupLog.findMany({
           take: 30,
           orderBy: { createdAt: "desc" },
@@ -59,11 +62,7 @@ export async function GET() {
             errorMessage: true,
           },
         }),
-        prisma.backupLog.findFirst({
-          where: { status: BackupStatus.COMPLETED },
-          orderBy: { createdAt: "desc" },
-          select: { createdAt: true },
-        }).then((backup) => backup?.createdAt ?? null),
+        getBackupReadinessSummary(),
       ]);
 
       todayScheduledBackups = await prisma.backupLog.findMany({
@@ -129,7 +128,7 @@ export async function GET() {
             ? log.createdBy?.fullName ?? null
             : "System Cron"),
       })),
-      lastSuccessfulBackupAt,
+      backupReadiness,
       schedulerStatus,
       schedulerNotice,
       currentPhtHour,

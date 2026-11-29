@@ -38,8 +38,11 @@ export type SystemRoleCount = {
 };
 
 type SystemReadiness = {
-  latestBackupLabel: string;
-  isBackupFresh: boolean;
+  automatedBackups: {
+    isHealthy: boolean;
+    lastBackupAt: string | null;
+    formattedTimestamp: string;
+  };
   knowledgeCount: number;
   isKnowledgeActive: boolean;
   isEmailConfigured: boolean;
@@ -58,20 +61,24 @@ function ReadinessStatus({
   healthyLabel: string;
   actionLabel: string;
   ready: boolean;
-  href: string;
+  href?: string;
 }) {
   return ready ? (
-    <span className="inline-flex shrink-0 items-center justify-end gap-2 text-xs font-medium text-slate-600">
+    <span className="inline-flex shrink-0 items-center justify-end gap-2 text-xs font-medium text-slate-700">
       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
       {healthyLabel}
     </span>
-  ) : (
+  ) : href ? (
     <Link
       href={href}
       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
     >
       {actionLabel}
     </Link>
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+      {actionLabel}
+    </span>
   );
 }
 
@@ -104,7 +111,7 @@ export default function SystemAdminAnalytics({
       ? Math.round((topModule.count / totalEvents) * 100)
       : null;
   const systemOperational =
-    readiness.isBackupFresh &&
+    readiness.automatedBackups.isHealthy &&
     readiness.isKnowledgeActive &&
     readiness.isEmailConfigured &&
     readiness.isStorageReachable &&
@@ -259,7 +266,7 @@ export default function SystemAdminAnalytics({
             <span
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
                 systemOperational
-                  ? "border-emerald-200 bg-emerald-50/80 text-emerald-700"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                   : "border-amber-200 bg-amber-50 text-amber-800"
               }`}
             >
@@ -274,21 +281,24 @@ export default function SystemAdminAnalytics({
           </header>
 
           <div className="mt-2 divide-y divide-slate-100">
-            <div className="flex items-center gap-3 py-3">
+            <Link
+              href="/system-admin/backups"
+              aria-label={`Automated Backups: ${readiness.automatedBackups.formattedTimestamp}`}
+              className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-slate-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+            >
               <DatabaseBackup className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-slate-800">Automated Backups</p>
                 <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                  {readiness.latestBackupLabel}
+                  {readiness.automatedBackups.formattedTimestamp}
                 </p>
               </div>
               <ReadinessStatus
-                healthyLabel="Verified"
+                healthyLabel="Up to date"
                 actionLabel="Backup Needed"
-                ready={readiness.isBackupFresh}
-                href="/system-admin/backups"
+                ready={readiness.automatedBackups.isHealthy}
               />
-            </div>
+            </Link>
 
             <div className="flex items-center gap-3 py-3">
               <BookOpen className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
