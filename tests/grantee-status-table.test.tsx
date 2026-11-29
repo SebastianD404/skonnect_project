@@ -85,7 +85,7 @@ describe("GranteeStatusTable", () => {
     expect(screen.getAllByText("Mira Santos")).toHaveLength(2);
   });
 
-  it("forwards search changes while keeping the previous rows visible during navigation", () => {
+  it("shows skeleton rows while searching and forwards search changes", () => {
     const onQueryChange = vi.fn();
     const { container } = renderTable({ isLoading: true, query: "Mira", onQueryChange });
 
@@ -95,8 +95,9 @@ describe("GranteeStatusTable", () => {
 
     expect(onQueryChange).toHaveBeenCalledWith("09171234567");
     expect(screen.getByRole("status")).toHaveTextContent("Searching active grantees");
-    expect(screen.getAllByText("Mira Santos")).toHaveLength(2);
-    expect(container.querySelectorAll(".opacity-60")).toHaveLength(2);
+    expect(screen.queryByText("Mira Santos")).not.toBeInTheDocument();
+    expect(container.querySelectorAll('tbody tr[aria-hidden="true"]')).toHaveLength(5);
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });
 
   it("shows a clear-search control for a query and forwards the clear action", () => {
@@ -108,26 +109,20 @@ describe("GranteeStatusTable", () => {
     expect(onClearSearch).toHaveBeenCalledOnce();
   });
 
-  it("shows the unconfigured journey fallback only in the row-hover popover", () => {
+  it("does not open a journey popover for grantees without a configured journey", () => {
     const { container } = renderTable();
+    const nameCell = container.querySelector("table tbody tr td:first-child")!;
 
     expect(screen.queryByText("Academic journey not configured")).not.toBeInTheDocument();
     expect(screen.queryByTitle(/Y\d+ S\d+/)).not.toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Academic Journey" })).not.toBeInTheDocument();
+    expect(nameCell).not.toHaveAttribute("tabindex");
+    expect(nameCell).not.toHaveAttribute("aria-label");
 
-    fireEvent.mouseEnter(container.querySelector("table tbody tr td:first-child")!);
+    fireEvent.mouseEnter(nameCell);
 
-    expect(screen.getByText("Academic journey not configured")).toHaveClass(
-      "text-xs",
-      "text-slate-300",
-    );
-    expect(screen.getByRole("tooltip", { name: "Academic Journey for Mira Santos" })).toHaveClass(
-      "pointer-events-none",
-      "z-50",
-      "bg-[#0B192C]",
-      "rounded-xl",
-      "shadow-xl",
-    );
+    expect(screen.queryByText("Academic journey not configured")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tooltip", { name: "Academic Journey for Mira Santos" })).not.toBeInTheDocument();
   });
 
   it("renders the straight-line journey with fraction, term tooltips, and state colors on row hover", () => {

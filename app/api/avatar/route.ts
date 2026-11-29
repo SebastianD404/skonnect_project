@@ -3,6 +3,48 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { ensureProfile } from "@/lib/auth";
 import { refreshSystemUsersAdminView } from "@/lib/application-admin-view-refresh";
+import { getAvatarUrl } from "@/lib/avatar-url";
+
+export async function GET(req: Request) {
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+
+    const profile = await ensureProfile(user);
+    if (!profile) return NextResponse.json({ error: "User not found" }, { status: 401 });
+
+    const path = new URL(req.url).searchParams.get("path");
+    const metadata = user.user_metadata && typeof user.user_metadata === "object"
+      ? user.user_metadata as Record<string, unknown>
+      : {};
+    const metadataAvatar =
+      typeof metadata.avatar_url === "string"
+        ? metadata.avatar_url
+        : typeof metadata.avatarUrl === "string"
+          ? metadata.avatarUrl
+          : null;
+    if (!path || (path !== profile.avatarUrl && path !== metadataAvatar)) {
+      return NextResponse.json({ error: "Avatar not found" }, { status: 404 });
+    }
+
+    const { data: image, error } = await supabase.storage.from("avatars").download(path);
+    if (error || !image) {
+      if (error) console.error("Avatar download failed:", error);
+      return NextResponse.json({ error: "Avatar not found" }, { status: 404 });
+    }
+
+    return new NextResponse(image, {
+      headers: {
+        "Cache-Control": "private, max-age=604800, immutable",
+        "Content-Type": image.type || "image/webp",
+      },
+    });
+  } catch (error) {
+    console.error("Avatar download failed:", error);
+    return NextResponse.json({ error: "Unable to load your profile picture." }, { status: 500 });
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -81,16 +123,7 @@ export async function POST(req: Request) {
       console.error("Avatar record or system user view refresh failed:", e);
     }
 
-    // Return a signed URL for immediate client use (7 days)
-    try {
-      const signed = await supabase.storage
-        .from("avatars")
-        .createSignedUrl(path, 60 * 60 * 24 * 7);
-      const signedUrl = signed.data?.signedUrl || null;
-      return NextResponse.json({ avatarUrl: signedUrl });
-    } catch (e) {
-      return NextResponse.json({ avatarUrl: path });
-    }
+    return NextResponse.json({ avatarUrl: getAvatarUrl(path) });
   } catch (err: any) {
     console.error("Unexpected avatar POST error:", err);
     return NextResponse.json({ error: err?.message ?? String(err) }, { status: 500 });

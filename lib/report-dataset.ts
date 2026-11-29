@@ -628,10 +628,14 @@ async function buildWaitlistDataset(filters: Record<string, string>): Promise<Re
       return (!parsedRange.startDate || submittedAt >= parsedRange.startDate)
         && (!parsedRange.endDateExclusive || submittedAt < parsedRange.endDateExclusive);
     })
-    .map((application) => ({
-      ...application,
-      submittedAt: new Date(application.submittedAt),
-    }));
+    .map((waitlistApplication) => {
+      const { applicationDetails: _applicationDetails, ...application } = waitlistApplication;
+      void _applicationDetails;
+      return {
+        ...application,
+        submittedAt: new Date(application.submittedAt),
+      };
+    });
   return {
     title: TITLES.waitlisted_applicants,
     columns: WAITLIST_COLUMNS,

@@ -9,7 +9,7 @@ export type AuthUser = {
   id?: string;
   fullName?: string;
   email?: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
   role?: "YOUTH" | "GRANTEE" | "SK_OFFICIAL" | "SUPER_ADMIN";
   kkStatus?: string;
   skeapStatus?: "ACTIVE" | "PROBATIONARY" | "GRADUATED" | "REMOVED" | "REVOKED" | "REJECTED" | null;
@@ -20,6 +20,17 @@ type AuthContextValue = {
   loading: boolean;
   refresh: () => Promise<void>;
 };
+
+function areAuthUsersEqual(first: AuthUser | null, second: AuthUser) {
+  return first !== null &&
+    first.id === second.id &&
+    first.fullName === second.fullName &&
+    first.email === second.email &&
+    first.avatarUrl === second.avatarUrl &&
+    first.role === second.role &&
+    first.kkStatus === second.kkStatus &&
+    first.skeapStatus === second.skeapStatus;
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -46,7 +57,7 @@ export function AuthProvider({
     currentPathnameRef.current = pathname;
   }, [pathname]);
 
-  const refresh = useCallback(async (showLoading = false) => {
+  const refresh = useCallback(async (showLoading = false, preserveAvatar = true) => {
     const requestId = ++refreshRequestRef.current;
     if (!hasLoadedRef.current || showLoading) {
       setLoading(true);
@@ -64,12 +75,21 @@ export function AuthProvider({
 
       if (profile) {
         const previousUser = currentUserRef.current;
-        currentUserRef.current = profile;
-        setUser(profile);
+        const previousAvatar = previousUser?.avatarUrl;
+        const nextProfile = previousUser?.id === profile.id &&
+          preserveAvatar &&
+          !profile.avatarUrl &&
+          previousAvatar
+          ? { ...profile, avatarUrl: previousAvatar }
+          : profile;
+        currentUserRef.current = nextProfile;
+        if (!areAuthUsersEqual(previousUser, nextProfile)) {
+          setUser(nextProfile);
+        }
         const wasJustRevoked =
           previousUser?.role === "GRANTEE" &&
-          profile.role === "YOUTH" &&
-          profile.skeapStatus === "REVOKED";
+          nextProfile.role === "YOUTH" &&
+          nextProfile.skeapStatus === "REVOKED";
 
         if (wasJustRevoked) {
           setRevocationNotice(
@@ -78,22 +98,22 @@ export function AuthProvider({
         }
 
         if (
-          profile.skeapStatus === "REMOVED" ||
-          profile.skeapStatus === "REVOKED" ||
-          profile.skeapStatus === "GRADUATED"
+          nextProfile.skeapStatus === "REMOVED" ||
+          nextProfile.skeapStatus === "REVOKED" ||
+          nextProfile.skeapStatus === "GRADUATED"
         ) {
           if (currentPathnameRef.current.startsWith("/grantee-dashboard")) {
-            router.replace(profile.role === "YOUTH" ? "/youth/dashboard" : "/");
+            router.replace(nextProfile.role === "YOUTH" ? "/youth/dashboard" : "/");
           }
         } else if (
           previousUser?.role === "YOUTH" &&
-          profile.role === "GRANTEE" &&
+          nextProfile.role === "GRANTEE" &&
           !currentPathnameRef.current.startsWith("/grantee-dashboard")
         ) {
           router.replace("/grantee-dashboard");
         } else if (
           previousUser?.role === "GRANTEE" &&
-          profile.role === "YOUTH" &&
+          nextProfile.role === "YOUTH" &&
           currentPathnameRef.current.startsWith("/grantee-dashboard")
         ) {
           router.replace("/youth/dashboard");
@@ -138,7 +158,15 @@ export function AuthProvider({
       }
     }, 0);
 
-    const handleProfileUpdate = () => void refresh();
+    const handleProfileUpdate = (event: Event) => {
+      const detail = event instanceof CustomEvent
+        ? event.detail as { avatarUrl?: string | null } | undefined
+        : undefined;
+      const avatarWasUpdated = Boolean(
+        detail && Object.prototype.hasOwnProperty.call(detail, "avatarUrl"),
+      );
+      void refresh(false, !avatarWasUpdated);
+    };
     window.addEventListener("skonnect-profile-updated", handleProfileUpdate);
     return () => {
       window.clearTimeout(initialRefresh);

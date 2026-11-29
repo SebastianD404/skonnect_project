@@ -1,15 +1,21 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, ArrowRight, Coins, FileText, Rocket } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock3, Coins, FileText, Rocket } from "lucide-react";
 
 type Props = {
   isOpen: boolean;
   isSaving: boolean;
+  complianceProbationDays: number;
   onAcknowledge: () => Promise<void> | void;
 };
 
-export default function GranteeWelcomeModal({ isOpen, isSaving, onAcknowledge }: Props) {
+export default function GranteeWelcomeModal({
+  isOpen,
+  isSaving,
+  complianceProbationDays,
+  onAcknowledge,
+}: Props) {
   return (
     <AnimatePresence>
       {isOpen ? (
@@ -27,7 +33,7 @@ export default function GranteeWelcomeModal({ isOpen, isSaving, onAcknowledge }:
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
-            className="w-full max-w-xl rounded-2xl border border-slate-100 bg-white shadow-[0_20px_50px_rgba(11,25,44,0.08)]"
+            className="scrollbar-hide max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-100 bg-white shadow-[0_20px_50px_rgba(11,25,44,0.08)]"
           >
             <div className="space-y-6 p-8">
               <header className="space-y-3">
@@ -90,10 +96,24 @@ export default function GranteeWelcomeModal({ isOpen, isSaving, onAcknowledge }:
                       </p>
                     </div>
                   </article>
+
+                  <article className="flex items-start gap-4 p-4 sm:py-5 sm:px-5">
+                    <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-rose-100 bg-rose-50 text-rose-600">
+                      <Clock3 className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-col space-y-1">
+                      <h3 className="text-sm font-semibold tracking-tight text-slate-950">Compliance Probation &amp; Revocation</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                        If you miss a semestral requirement or become non-compliant, you are placed on a{" "}
+                        <span className="font-semibold text-rose-700">{complianceProbationDays}-day probation window</span>.
+                        {" "}Failure to submit and complete your missing requirements within {complianceProbationDays} days will result in removal from the SKEAP scholarship program.
+                      </p>
+                    </div>
+                  </article>
                 </div>
               </section>
 
-              <footer>
+              <footer className="sticky bottom-0 -mb-8 bg-white pb-8 pt-3">
                 <button
                   type="button"
                   onClick={onAcknowledge}

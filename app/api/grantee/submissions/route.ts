@@ -160,9 +160,13 @@ export async function POST(request: NextRequest) {
           status: true,
           gradeFileUrl: true,
           coeFileUrl: true,
+          coeStatus: true,
+          gradesStatus: true,
           flaggedFields: true,
           resubmittedFields: true,
           reviewNotes: true,
+          coeReviewNotes: true,
+          gradesReviewNotes: true,
           requiresStrictManualReview: true,
           reviewedById: true,
           reviewedAt: true,
@@ -251,10 +255,18 @@ export async function POST(request: NextRequest) {
     const resolvedFlaggedFields = new Set<string>();
 
     if (existing?.status === "RETURNED_FOR_EDIT") {
-      if (gradeFileUrl && existing.flaggedFields.includes("GRADE_REPORT")) {
+      if (
+        gradeFileUrl &&
+        gradeFileUrl !== existing.gradeFileUrl &&
+        existing.gradesStatus === SubmissionStatus.RETURNED_FOR_EDIT
+      ) {
         resolvedFlaggedFields.add("GRADE_REPORT");
       }
-      if (coeFileUrl && existing.flaggedFields.includes("COE")) {
+      if (
+        coeFileUrl &&
+        coeFileUrl !== existing.coeFileUrl &&
+        existing.coeStatus === SubmissionStatus.RETURNED_FOR_EDIT
+      ) {
         resolvedFlaggedFields.add("COE");
       }
     }
@@ -265,12 +277,32 @@ export async function POST(request: NextRequest) {
     const nextResubmittedFields = Array.from(
       new Set([...(existing?.resubmittedFields ?? []), ...resolvedFlaggedFields])
     );
+    const coeReviewNotes = resolvedFlaggedFields.has("COE")
+      ? null
+      : existing?.coeReviewNotes ?? null;
+    const gradesReviewNotes = resolvedFlaggedFields.has("GRADE_REPORT")
+      ? null
+      : existing?.gradesReviewNotes ?? null;
+    const remainingReviewNotes = [
+      nextFlaggedFields.includes("COE") && coeReviewNotes
+        ? `COE: ${coeReviewNotes}`
+        : null,
+      nextFlaggedFields.includes("GRADE_REPORT") && gradesReviewNotes
+        ? `Grade Report: ${gradesReviewNotes}`
+        : null,
+    ].filter((note): note is string => note !== null);
     const payload = {
       semester,
       gradeFileUrl: mergedGradeFileUrl,
       coeFileUrl: mergedCoeFileUrl,
       status: SubmissionStatus.PENDING,
-      reviewNotes: nextFlaggedFields.length > 0 ? existing?.reviewNotes : null,
+      reviewNotes: remainingReviewNotes.length > 0
+        ? remainingReviewNotes.join("\n\n")
+        : nextFlaggedFields.length > 0
+          ? existing?.reviewNotes ?? null
+          : null,
+      coeReviewNotes,
+      gradesReviewNotes,
       flaggedFields: nextFlaggedFields,
       resubmittedFields: nextResubmittedFields,
       ...(resolvedFlaggedFields.has("COE") ? { coeStatus: SubmissionStatus.PENDING } : {}),
@@ -376,6 +408,8 @@ export async function POST(request: NextRequest) {
       status: submission.status,
       reviewedById: submission.reviewedById,
       reviewNotes: submission.reviewNotes,
+      coeReviewNotes: submission.coeReviewNotes,
+      gradesReviewNotes: submission.gradesReviewNotes,
       submittedAt: submission.submittedAt,
       reviewedAt: submission.reviewedAt,
       flaggedFields: submission.flaggedFields,

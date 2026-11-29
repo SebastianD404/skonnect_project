@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { KKProfilingRegistration } from "@/app/admin/kk-profiling/types";
 
@@ -60,8 +60,38 @@ const records = [
 ] as unknown as KKProfilingRegistration[];
 
 describe("Archived KK Youth table", () => {
+  it("shows responsive skeleton rows while a new archive search is loading", () => {
+    const { container } = render(
+      <ArchivedMembersTable
+        records={records}
+        initialQuery=""
+        totalCount={2}
+        page={1}
+        pageSize={10}
+      />,
+    );
+
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: /Filter archived KK youth/ }),
+      { target: { value: "Aged Out" } },
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading archived KK youth");
+    expect(screen.queryByText("Aged Out Resident")).not.toBeInTheDocument();
+    expect(container.querySelectorAll('tbody tr[aria-hidden="true"]')).toHaveLength(5);
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+  });
+
   it("shows concise archive metadata and demographic age groups without horizontal scrolling", () => {
-    render(<ArchivedMembersTable records={records} initialQuery="" totalCount={2} />);
+    render(
+      <ArchivedMembersTable
+        records={records}
+        initialQuery=""
+        totalCount={2}
+        page={1}
+        pageSize={10}
+      />,
+    );
 
     expect(screen.getAllByText("Aged Out (31+)")).toHaveLength(2);
     expect(screen.getAllByText("Over 30 (31 yrs)")).toHaveLength(8);

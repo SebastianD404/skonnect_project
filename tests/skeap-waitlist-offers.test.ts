@@ -67,11 +67,17 @@ describe("SKEAP waitlist offers", () => {
     expect(template.html).toContain("November 24, 2026 at 5:00 PM PHT");
     expect(template.html).toContain("font-size:14px;line-height:1.6");
     expect(template.html).toContain("View Application in SKonnect");
+    expect(template.html).toContain(
+      '<td class="offer-pad" align="center" style="padding:20px 28px 24px;text-align:center;">',
+    );
     expect(template.html.match(/Sangguniang Kabataan of Barangay Pico/g)).toHaveLength(1);
     expect(template.html).not.toContain("&nbsp;");
     expect(template.html).toContain("Present your original / CTC documents");
     expect(template.html).toContain("https://skonnect.example/youth-dashboard?x=1&amp;y=2");
     expect(template.html).not.toContain("automated notice");
+    expect(template.html).toContain(
+      'href="https://skonnect.example/youth-dashboard?x=1&amp;y=2"',
+    );
   });
 
   it("keeps the default message sign-off in the footer only once", () => {
@@ -108,6 +114,9 @@ describe("SKEAP waitlist offers", () => {
       expect.stringContaining(message),
       `waitlist-offer-application-1-${sentAt.toISOString()}`,
       expect.stringContaining(message),
+    );
+    expect(mocks.sendEmail.mock.calls[0]?.[5]).toContain(
+      "https://skonnect.example/youth-dashboard",
     );
   });
 

@@ -130,6 +130,60 @@ describe("AcademicJourneyMap", () => {
     expect(graduationNode).toHaveClass("cursor-not-allowed");
   });
 
+  it("keeps the current node clickable when the map has horizontal overflow", () => {
+    const previousSetPointerCapture = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "setPointerCapture",
+    );
+    const setPointerCapture = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "setPointerCapture", {
+      configurable: true,
+      value: setPointerCapture,
+    });
+
+    try {
+      render(
+        <AcademicJourneyMap
+          currentSemesterIndex={0}
+          validatedSemesterIndexes={[]}
+          currentStepStatus="open_for_submit"
+          journeyNodes={startToYearFourNodes.slice(0, 5)}
+          journeyStart="college-2"
+          journeyEnd="college-4"
+        />,
+      );
+
+      expect(screen.getByText("Drag map to explore")).toBeInTheDocument();
+      const currentNode = screen.getByRole("button", {
+        name: "Y2 S2, 2026–2027 2nd Sem — Open requirements",
+      });
+      const pointerDown = new Event("pointerdown", { bubbles: true });
+      Object.assign(pointerDown, {
+        pointerType: "mouse",
+        button: 0,
+        pointerId: 1,
+        clientX: 100,
+      });
+      currentNode.dispatchEvent(pointerDown);
+
+      expect(setPointerCapture).not.toHaveBeenCalled();
+      fireEvent.click(currentNode);
+      expect(mocks.push).toHaveBeenCalledWith(
+        "/grantee-dashboard/documents#submit-requirements",
+      );
+    } finally {
+      if (previousSetPointerCapture) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "setPointerCapture",
+          previousSetPointerCapture,
+        );
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "setPointerCapture");
+      }
+    }
+  });
+
   it("opens a read-only semester modal with validated documents and dates", () => {
     const nodes = startToYearFourNodes.slice(0, 5).map((node, index) => index === 0
       ? {

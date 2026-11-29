@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   processSubmissionGradeReportOcr: vi.fn(),
   hasGranteeColumn: vi.fn(() => true),
   after: vi.fn(),
+  refreshActiveGranteesMV: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -58,6 +59,9 @@ vi.mock("@/lib/private-documents", () => ({
     url.startsWith("/api/private-documents/") ? url.slice("/api/private-documents/".length) : null,
   uploadPrivateDocument: mocks.uploadPrivateDocument,
   removePrivateDocument: mocks.removePrivateDocument,
+}));
+vi.mock("@/lib/active-grantees-mv", () => ({
+  refreshActiveGranteesMV: mocks.refreshActiveGranteesMV,
 }));
 
 vi.mock("@/lib/grantee-semester", () => ({
@@ -114,6 +118,10 @@ const returnedSubmission = {
   status: "RETURNED_FOR_EDIT",
   gradeFileUrl: "old-grade.pdf",
   coeFileUrl: "saved-coe.pdf",
+  coeStatus: "PENDING",
+  gradesStatus: "RETURNED_FOR_EDIT",
+  coeReviewNotes: null,
+  gradesReviewNotes: "Please upload a clearer grade report.",
   flaggedFields: ["GRADE_REPORT"],
   resubmittedFields: [],
   reviewNotes: "Please upload a clearer grade report.",
@@ -154,7 +162,9 @@ describe("grantee file re-uploads", () => {
       schedules: [],
       window: { status: "CLOSED", semester: null, opensAt: null, closesAt: null },
     });
-    mocks.submissionFindFirst.mockResolvedValue(returnedSubmission);
+    mocks.submissionFindFirst.mockImplementation(async ({ where }: {
+      where: { status?: { in?: string[] } };
+    }) => where.status?.in ? null : returnedSubmission);
     mocks.storageUpload.mockResolvedValue({ error: null });
     mocks.createSignedUrl.mockResolvedValue({
       data: { signedUrl: "https://storage.example/clearance?token=short-lived" },
@@ -176,7 +186,9 @@ describe("grantee file re-uploads", () => {
         adminNotification: { upsert: mocks.adminNotificationUpsert },
       })
     );
-    mocks.transactionSubmissionFindFirst.mockResolvedValue({
+    mocks.transactionSubmissionFindFirst.mockImplementation(async ({ where }: {
+      where: { status?: { in?: string[] } };
+    }) => where.status?.in ? null : {
       id: returnedSubmission.id,
       status: returnedSubmission.status,
     });
@@ -192,8 +204,10 @@ describe("grantee file re-uploads", () => {
       submittedAt: data.submittedAt,
       reviewedAt: null,
       flaggedFields: data.flaggedFields,
-      coeStatus: "PENDING",
-      gradesStatus: "PENDING",
+      coeStatus: data.coeStatus ?? returnedSubmission.coeStatus,
+      gradesStatus: data.gradesStatus ?? returnedSubmission.gradesStatus,
+      coeReviewNotes: data.coeReviewNotes,
+      gradesReviewNotes: data.gradesReviewNotes,
       coeSubmittedAt: data.submittedAt,
       coeApprovedAt: null,
       gradesSubmittedAt: null,
@@ -225,7 +239,18 @@ describe("grantee file re-uploads", () => {
       new NextRequest("http://localhost/api/grantee/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gradeFileUrl: uploadBody.path, coeFileUrl: "" }),
+        body: JSON.stringify({
+          gradeFileUrl: uploadBody.path,
+          coeFileUrl: "",
+          ocrStatus: "OCR_DONE",
+          gradeDiagnostics: {
+            detectedScale: "PERCENTAGE_100",
+            estimatedGwa: 90,
+            hasPossibleFailingGrade: false,
+            flaggedSubjects: [],
+            flaggedGrades: [],
+          },
+        }),
       })
     );
     const submitBody = await submitResponse.json();
@@ -240,9 +265,48 @@ describe("grantee file re-uploads", () => {
         status: "PENDING",
         reviewNotes: null,
         flaggedFields: [],
+        gradesStatus: "PENDING",
       }),
     }));
     expect(mocks.transactionSubmissionCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps an approved sibling document and its notes when a returned requirement is replaced", async () => {
+    mocks.submissionFindFirst.mockResolvedValueOnce({
+      ...returnedSubmission,
+      coeStatus: "APPROVED",
+      coeReviewNotes: "COE verified and approved.",
+    });
+
+    const response = await submitRequirements(
+      new NextRequest("http://localhost/api/grantee/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gradeFileUrl: "replacement-grade.pdf",
+          coeFileUrl: "",
+          ocrStatus: "OCR_DONE",
+          gradeDiagnostics: {
+            detectedScale: "PERCENTAGE_100",
+            estimatedGwa: 90,
+            hasPossibleFailingGrade: false,
+            flaggedSubjects: [],
+            flaggedGrades: [],
+          },
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const [{ data }] = mocks.transactionSubmissionUpdate.mock.calls[0];
+    expect(data).toMatchObject({
+      coeReviewNotes: "COE verified and approved.",
+      gradesReviewNotes: null,
+      gradesStatus: "PENDING",
+      flaggedFields: [],
+      resubmittedFields: ["GRADE_REPORT"],
+    });
+    expect(data).not.toHaveProperty("coeStatus");
   });
 
   it("replaces an already-submitted exit clearance without a duplicate conflict", async () => {

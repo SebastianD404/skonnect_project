@@ -6,6 +6,7 @@ import { Archive, Eye, GraduationCap, Loader2, Search, X } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { AcademicJourneyNode } from "@/lib/academic-journey";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
+import { SkeletonBar } from "../components/AdminSkeletonPrimitives";
 import AdminTablePaginationFooter from "../AdminTablePaginationFooter";
 import AcademicJourneyHoverCard from "./AcademicJourneyHoverCard";
 
@@ -61,6 +62,92 @@ const STATUS_CLASSES: Record<GranteeTableRow["status"], string> = {
   REVOKED: "bg-rose-100 text-rose-700",
 };
 
+function hasConfiguredJourney(grantee: GranteeTableRow) {
+  return grantee.journeyConfigured && grantee.journeyNodes.length > 0;
+}
+
+function GranteeMobileSkeleton() {
+  return (
+    <div aria-hidden="true" className="space-y-3">
+      {Array.from({ length: 5 }, (_, index) => (
+        <article
+          key={index}
+          className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <SkeletonBar width="w-10" height="h-10" className="shrink-0 rounded-full bg-cyan-50" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <SkeletonBar width={index % 2 ? "w-36" : "w-44"} height="h-4" className="max-w-full" />
+                <SkeletonBar width="w-32" height="h-3" className="max-w-full bg-slate-100" />
+              </div>
+            </div>
+            <SkeletonBar width="w-20" height="h-6" className="shrink-0 rounded-full bg-emerald-50" />
+          </div>
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <div className="space-y-2">
+              <SkeletonBar width="w-16" height="h-2.5" className="bg-slate-100" />
+              <SkeletonBar width="w-28" height="h-3" className="max-w-full" />
+            </div>
+            <div className="space-y-2">
+              <SkeletonBar width="w-20" height="h-2.5" className="bg-slate-100" />
+              <SkeletonBar width="w-24" height="h-3" className="max-w-full" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <SkeletonBar width="w-28" height="h-3" />
+            <div className="flex gap-2">
+              <SkeletonBar width="w-16" height="h-9" className="rounded-lg" />
+              <SkeletonBar width="w-9" height="h-9" className="rounded-full" />
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function GranteeTableSkeletonRows() {
+  return (
+    <>
+      {Array.from({ length: 5 }, (_, index) => (
+        <tr key={index} className="h-[72px]" aria-hidden="true">
+          <td className="px-3 py-4 sm:px-4">
+            <div className="flex items-center gap-3">
+              <SkeletonBar width="w-10" height="h-10" className="shrink-0 rounded-full bg-cyan-50" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <SkeletonBar width={index % 2 ? "w-32" : "w-40"} height="h-3.5" className="max-w-full" />
+                <SkeletonBar width="w-28" height="h-3" className="max-w-full bg-slate-100" />
+              </div>
+            </div>
+          </td>
+          <td className="px-3 py-4 sm:px-4">
+            <div className="space-y-2">
+              <SkeletonBar width="w-36" height="h-3.5" className="max-w-full" />
+              <SkeletonBar width="w-20" height="h-3" className="max-w-full bg-slate-100" />
+            </div>
+          </td>
+          <td className="px-3 py-4 sm:px-4">
+            <SkeletonBar width="w-16" height="h-6" className="rounded-full bg-emerald-50" />
+          </td>
+          <td className="px-3 py-4 sm:px-4">
+            <SkeletonBar width="w-24" height="h-3.5" className="max-w-full" />
+          </td>
+          <td className="px-3 py-4 sm:px-4">
+            <SkeletonBar width="w-20" height="h-3.5" />
+          </td>
+          <td className="px-3 py-4 text-right sm:px-4">
+            <div className="inline-flex items-center justify-end gap-2">
+              <SkeletonBar width="w-9" height="h-9" className="rounded-full" />
+              <SkeletonBar width="w-9" height="h-9" className="rounded-full" />
+            </div>
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
 export function GranteeStatusTable({
   grantees,
   page,
@@ -107,6 +194,7 @@ export function GranteeStatusTable({
   const router = useRouter();
 
   const showJourney = (grantee: GranteeTableRow, anchor: HTMLTableCellElement) => {
+    if (!hasConfiguredJourney(grantee)) return;
     setHoveredJourney({ grantee, anchor });
   };
 
@@ -247,8 +335,8 @@ export function GranteeStatusTable({
             Searching active grantees
           </span>
         ) : null}
-        <div className={`flex flex-col gap-3 p-3 transition-opacity duration-150 md:hidden ${isLoading ? "opacity-60" : ""}`}>
-          {grantees.map((grantee) => (
+        <div className="flex flex-col gap-3 p-3 md:hidden" aria-busy={isLoading}>
+          {isLoading ? <GranteeMobileSkeleton /> : grantees.map((grantee) => (
             <article key={grantee.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -372,8 +460,9 @@ export function GranteeStatusTable({
         </div>
 
         <div
-          className={`hidden w-full overflow-x-auto whitespace-nowrap scrollbar-thin transition-opacity duration-150 md:block ${isLoading ? "opacity-60" : ""}`}
+          className="hidden w-full overflow-x-auto whitespace-nowrap scrollbar-thin md:block"
           style={{ touchAction: "pan-x", WebkitOverflowScrolling: "touch" }}
+          aria-busy={isLoading}
         >
         <table className="w-full min-w-[840px] table-fixed border-collapse text-left text-sm md:min-w-0">
           <thead className="relative z-30 bg-gradient-to-r from-slate-900 to-cyan-900">
@@ -387,32 +476,47 @@ export function GranteeStatusTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white text-sm" aria-busy={isLoading}>
-            {grantees.map((grantee) => (
+            {isLoading ? <GranteeTableSkeletonRows /> : grantees.map((grantee) => (
                   <tr
                     key={grantee.id}
                     className="h-[72px] transition-colors hover:bg-slate-50/70"
                   >
                     <td
-                      tabIndex={0}
-                      aria-label={`Academic Journey for ${grantee.fullName}`}
+                      tabIndex={hasConfiguredJourney(grantee) ? 0 : undefined}
+                      aria-label={hasConfiguredJourney(grantee)
+                        ? `Academic Journey for ${grantee.fullName}`
+                        : undefined}
                       aria-describedby={
+                        hasConfiguredJourney(grantee) &&
                         hoveredJourney?.grantee.id === grantee.id
                           ? `academic-journey-${grantee.id}`
                           : undefined
                       }
-                      onMouseEnter={(event) => showJourney(grantee, event.currentTarget)}
-                      onMouseLeave={(event) => hideJourney(event.currentTarget)}
-                      onFocus={(event) => showJourney(grantee, event.currentTarget)}
-                      onBlur={(event) => {
-                        if (
-                          event.relatedTarget instanceof Node &&
-                          event.currentTarget.contains(event.relatedTarget)
-                        ) {
-                          return;
-                        }
-                        hideJourney(event.currentTarget);
-                      }}
-                      className="group/name min-w-0 cursor-default px-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-600 sm:px-4"
+                      onMouseEnter={hasConfiguredJourney(grantee)
+                        ? (event) => showJourney(grantee, event.currentTarget)
+                        : undefined}
+                      onMouseLeave={hasConfiguredJourney(grantee)
+                        ? (event) => hideJourney(event.currentTarget)
+                        : undefined}
+                      onFocus={hasConfiguredJourney(grantee)
+                        ? (event) => showJourney(grantee, event.currentTarget)
+                        : undefined}
+                      onBlur={hasConfiguredJourney(grantee)
+                        ? (event) => {
+                            if (
+                              event.relatedTarget instanceof Node &&
+                              event.currentTarget.contains(event.relatedTarget)
+                            ) {
+                              return;
+                            }
+                            hideJourney(event.currentTarget);
+                          }
+                        : undefined}
+                      className={`group/name min-w-0 px-3 py-4 sm:px-4 ${
+                        hasConfiguredJourney(grantee)
+                          ? "cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-600"
+                          : ""
+                      }`}
                     >
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0F3D5C] text-xs font-bold text-white">

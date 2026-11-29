@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, FileCheck, Info, LoaderCircle, Mail, MoreHorizontal, Pencil, Plus, Search, Send, Trash2, Undo2, UserCheck, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileCheck, FileText, Info, LoaderCircle, Mail, MoreHorizontal, Pencil, Plus, Search, Send, Trash2, Undo2, UserCheck, X } from "lucide-react";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import type { SkeapWaitlistApplication, SkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { DEFAULT_SKEAP_MAX_SLOTS } from "@/lib/skeap-capacity-constants";
 import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
+import AdminApplicationDocumentsModal from "@/components/admin/AdminApplicationDocumentsModal";
 import AdminPaginationControls from "../AdminPaginationControls";
 
 type CapacityState = {
@@ -152,7 +153,9 @@ async function readJsonResponse(response: Response) {
   try {
     return JSON.parse(text) as Record<string, unknown>;
   } catch {
-    return { error: "The server returned an unexpected response. Please try again." };
+    return {
+      error: `The server returned an unexpected response (HTTP ${response.status}). Refresh the page to confirm whether the action completed before retrying.`,
+    };
   }
 }
 
@@ -174,6 +177,7 @@ export default function SkeapWaitlistClient({
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
   const [selectedApplicant, setSelectedApplicant] = useState<SkeapWaitlistApplication | null>(null);
+  const [selectedApplicationForDocs, setSelectedApplicationForDocs] = useState<SkeapWaitlistApplication | null>(null);
   const [physicalVerificationConfirmed, setPhysicalVerificationConfirmed] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [candidateQuery, setCandidateQuery] = useState("");
@@ -457,12 +461,46 @@ export default function SkeapWaitlistClient({
     setActionsMenuPosition(null);
   }
 
+  function openApplicationReview(application: SkeapWaitlistApplication) {
+    if (openActionsMenuId) {
+      closeActionsMenu();
+      return;
+    }
+    if (
+      isPromoteModalOpen ||
+      isAddModalOpen ||
+      pendingRemoval ||
+      pendingOfferCancellation ||
+      offerApplicant ||
+      selectedApplicationForDocs
+    ) {
+      return;
+    }
+    if (!application.applicationDetails) {
+      setActionError("Application details are unavailable. Refresh the waitlist and try again.");
+      return;
+    }
+    setSelectedApplicationForDocs(application);
+  }
+
+  function openApplicationDocuments(application: SkeapWaitlistApplication) {
+    closeActionsMenu();
+    if (!application.applicationDetails) {
+      setActionError("Application details are unavailable. Refresh the waitlist and try again.");
+      return;
+    }
+    setSelectedApplicationForDocs(application);
+  }
+
   function renderActionsTrigger(application: SkeapWaitlistApplication) {
     const isOpen = openActionsMenuId === application.id;
     return (
       <button
         type="button"
-        onClick={(event) => toggleActionsMenu(application.id, event.currentTarget)}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleActionsMenu(application.id, event.currentTarget);
+        }}
         aria-label="Applicant actions"
         aria-haspopup="menu"
         aria-expanded={isOpen}
@@ -928,13 +966,27 @@ export default function SkeapWaitlistClient({
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white text-sm">
                 {visibleApplications.map((application) => (
-                  <tr key={application.id} className="group align-top transition-colors hover:bg-slate-50/50">
+                  <tr
+                    key={application.id}
+                    className="group cursor-pointer align-top transition-colors hover:bg-slate-50/80"
+                    tabIndex={0}
+                    onClick={() => openApplicationReview(application)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.target === event.currentTarget &&
+                        (event.key === "Enter" || event.key === " ")
+                      ) {
+                        event.preventDefault();
+                        openApplicationReview(application);
+                      }
+                    }}
+                  >
                     <td className="px-6 py-4 align-top">
                       <span className="text-lg font-black text-slate-900">#{application.waitlistPosition ?? "-"}</span>
                     </td>
                     <td className="px-6 py-4 align-top">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">{application.applicantName}</p>
+                        <p className="text-sm font-semibold text-slate-900 transition-colors group-hover:text-[#0D4F6B] group-hover:underline">{application.applicantName}</p>
                         <p className="truncate text-xs text-slate-500">
                           {application.emailAddress} · {application.contactNumber || "No phone number"}
                         </p>
@@ -955,7 +1007,10 @@ export default function SkeapWaitlistClient({
                       </div>
                     </td>
                     <td className="px-6 py-4 align-top text-slate-600">{formatDate(application.submittedAt)}</td>
-                    <td className="w-28 px-4 py-4 text-center align-top">
+                    <td
+                      className="w-28 px-4 py-4 text-center align-top"
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <div className="relative inline-block">
                         {renderActionsTrigger(application)}
                       </div>
@@ -1017,12 +1072,26 @@ export default function SkeapWaitlistClient({
                 role="menu"
                 aria-label={`${application.applicantName} actions`}
                 className="fixed z-50 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+                onClick={(event) => event.stopPropagation()}
                 style={{
                   top: actionsMenuPosition?.top ?? 0,
                   left: actionsMenuPosition?.left ?? 0,
                   visibility: actionsMenuPosition ? "visible" : "hidden",
                 }}
               >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openApplicationDocuments(application);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  View Application &amp; Documents
+                </button>
+                <div className="my-1 border-b border-slate-100" />
                 {offered ? (
                   <>
                     <button
@@ -1111,6 +1180,19 @@ export default function SkeapWaitlistClient({
             );
           })()
         : null}
+
+      {selectedApplicationForDocs?.applicationDetails ? (
+        <AdminApplicationDocumentsModal
+          isOpen
+          application={selectedApplicationForDocs.applicationDetails}
+          onClose={() => setSelectedApplicationForDocs(null)}
+          onPromote={() => {
+            const applicant = selectedApplicationForDocs;
+            setSelectedApplicationForDocs(null);
+            openPromotionModal(applicant);
+          }}
+        />
+      ) : null}
 
       {isPromoteModalOpen && selectedApplicant ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0">

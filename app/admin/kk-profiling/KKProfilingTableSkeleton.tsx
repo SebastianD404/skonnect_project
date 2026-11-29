@@ -1,5 +1,7 @@
+import { SkeletonBar } from "../components/AdminSkeletonPrimitives";
+
 function SkeletonBlock({ className }: { className: string }) {
-  return <div className={`animate-pulse rounded bg-slate-200 ${className}`} aria-hidden="true" />;
+  return <SkeletonBar width="" height="" className={className} />;
 }
 
 export function KKProfilingTableSkeletonRows({

@@ -41,7 +41,22 @@ describe("SKEAP waitlist positions", () => {
         educationLevel: "College",
         currentCourse: "Course A",
         yearLevel: "1st Year",
-        user: { fullName: null, email: "first@example.com" },
+        gwa: 92,
+        grades: [{ subject: "Mathematics", grade: "92" }],
+        uploadedFiles: {
+          birthCertificate: {
+            name: "birth-certificate.pdf",
+            url: "https://files.example.com/birth-certificate.pdf",
+            fileType: "application/pdf",
+            verified: true,
+          },
+        },
+        user: {
+          fullName: null,
+          email: "first@example.com",
+          kkProfile: null,
+          profilingRegistrations: [],
+        },
       },
       {
         id: "second",
@@ -75,7 +90,24 @@ describe("SKEAP waitlist positions", () => {
   it("assigns visible queue positions when stored positions are missing", async () => {
     const snapshot = await getSkeapWaitlistSnapshot();
 
+    expect(snapshot.applications.map(({ applicationId }) => applicationId)).toEqual(["first", "second"]);
     expect(snapshot.applications.map(({ waitlistPosition }) => waitlistPosition)).toEqual([1, 2]);
+    expect(snapshot.applications[0].applicationDetails).toMatchObject({
+      id: "first",
+      waitlistPosition: 1,
+      noticeStatus: "Waiting in Queue",
+      noticeDeadline: null,
+      documents: [{
+        fileName: "birth-certificate.pdf",
+        fileUrl: "https://files.example.com/birth-certificate.pdf",
+        mimeType: "application/pdf",
+        screeningStatus: "Screened",
+      }],
+      application: {
+        gwa: 92,
+        grades: [{ subject: "Mathematics", grade: "92" }],
+      },
+    });
     expect(snapshot.offeredCount).toBe(0);
     expect(snapshot.openSlotCount).toBe(3);
   });
@@ -114,6 +146,10 @@ describe("SKEAP waitlist positions", () => {
       waitlistOfferStatus: "OFFERED",
       waitlistOfferExpiresAt: expiresAt.toISOString(),
       waitlistOfferMessage: "Please bring your original documents.",
+    });
+    expect(snapshot.applications[0].applicationDetails).toMatchObject({
+      noticeStatus: "Notice Sent",
+      noticeDeadline: expiresAt.toISOString(),
     });
     expect(snapshot.offeredCount).toBe(1);
     expect(snapshot.openSlotCount).toBe(2);

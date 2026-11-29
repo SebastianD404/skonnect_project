@@ -1,3 +1,5 @@
 import RegistryRouteSkeleton from "../RegistryRouteSkeleton";
 
-export default RegistryRouteSkeleton;
+export default function RegularRegistryLoading() {
+  return <RegistryRouteSkeleton />;
+}

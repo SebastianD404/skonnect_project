@@ -60,6 +60,8 @@ type SubmissionItem = {
   gradesStatus: SubmissionStatus;
   ocrStatus: "OCR_PENDING" | "OCR_DONE" | "OCR_NEEDS_REVIEW" | "OCR_FAILED" | null;
   reviewNotes: string | null;
+  coeReviewNotes?: string | null;
+  gradesReviewNotes?: string | null;
   flaggedFields?: string[];
   resubmittedFields?: string[];
   submittedAt: string;
@@ -468,7 +470,8 @@ export default function GranteeDocumentsClient({
     ? getFilenameFromUrl(currentSubmission.coeFileUrl)
     : "Certificate_of_Enrollment.pdf";
 
-  const correctionNote = currentSubmission?.reviewNotes?.trim() || "";
+  const coeCorrectionNote = currentSubmission?.coeReviewNotes?.trim() || "";
+  const gradeCorrectionNote = currentSubmission?.gradesReviewNotes?.trim() || "";
 
   const hasReturnedSubmission = currentSubmission?.status === "RETURNED_FOR_EDIT";
 
@@ -867,6 +870,8 @@ export default function GranteeDocumentsClient({
         gradesStatus: savedSubmission.gradesStatus ?? "PENDING",
         ocrStatus: "OCR_PENDING",
         reviewNotes: savedSubmission.reviewNotes ?? null,
+        coeReviewNotes: savedSubmission.coeReviewNotes ?? null,
+        gradesReviewNotes: savedSubmission.gradesReviewNotes ?? null,
         flaggedFields: savedSubmission.flaggedFields ?? [],
         resubmittedFields: savedSubmission.resubmittedFields ?? [],
         submittedAt: savedSubmission.submittedAt ?? new Date().toISOString(),
@@ -1109,7 +1114,7 @@ export default function GranteeDocumentsClient({
                     correctionRequired={hasReturnedSubmission && isGradeReportFlagged && !form.gradeFile}
                     isResubmissionFile={hasReturnedSubmission && isGradeReportFlagged && Boolean(form.gradeFile)}
                     isResubmitted={Boolean(currentSubmission?.resubmittedFields?.includes("GRADE_REPORT")) && currentSubmission?.gradesStatus === "PENDING"}
-                    correctionNote={correctionNote}
+                    correctionNote={gradeCorrectionNote}
                     uploading={uploadingGrade}
                     locked={isSubmissionLocked}
                     approved={
@@ -1153,7 +1158,7 @@ export default function GranteeDocumentsClient({
                     correctionRequired={hasReturnedSubmission && isCoeFlagged && !form.coeFile}
                     isResubmissionFile={hasReturnedSubmission && isCoeFlagged && Boolean(form.coeFile)}
                     isResubmitted={Boolean(currentSubmission?.resubmittedFields?.includes("COE")) && currentSubmission?.coeStatus === "PENDING"}
-                    correctionNote={correctionNote}
+                    correctionNote={coeCorrectionNote}
                     uploading={uploadingCoe}
                     locked={isSubmissionLocked}
                     approved={
@@ -1232,7 +1237,7 @@ export default function GranteeDocumentsClient({
                 </div>
               ) : null}
 
-              <div className="mt-6 flex flex-col items-center justify-between gap-4 border-t border-slate-100 pt-5 sm:flex-row">
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
                 <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
                   <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                   Encrypted and securely stored
@@ -1288,7 +1293,7 @@ export default function GranteeDocumentsClient({
                       !canSubmitForSelectedTerm ||
                       (hasReturnedSubmission && !form.gradeFileUrl && !form.coeFileUrl)
                     }
-                    className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0a1f33] px-5 text-xs font-bold text-white shadow-sm transition-all duration-150 hover:bg-[#122e48] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a1f33] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-36"
+                    className="inline-flex w-auto h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#071D2D] px-5 text-sm font-semibold text-white shadow-xs transition-all duration-150 hover:bg-[#0D4F6B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D4F6B] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {submitting ? (
                       <>
@@ -1297,8 +1302,8 @@ export default function GranteeDocumentsClient({
                       </>
                     ) : (
                       <>
-                        <span>{hasReturnedSubmission ? "Resubmit Requirements" : "Submit"}</span>
-                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Submit</span>
+                        <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                       </>
                     )}
                   </button>

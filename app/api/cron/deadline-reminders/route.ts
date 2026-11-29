@@ -4,6 +4,11 @@ import {
   runGranteeUploadRequirementReminders,
   runWaitlistOfferJobs,
 } from "@/lib/deadline-reminder-runner";
+import { getAcademicTermScheduleState } from "@/lib/academic-term-schedule";
+import {
+  getSkeapComplianceSemester,
+  syncSkeapComplianceProbation,
+} from "@/lib/skeap-compliance-probation";
 
 export const dynamic = "force-dynamic";
 
@@ -20,11 +25,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [result, waitlistJobs] = await Promise.all([
+    const now = new Date();
+    const { schedules } = await getAcademicTermScheduleState(now);
+    const [result, waitlistJobs, complianceProbation] = await Promise.all([
       runGranteeUploadRequirementReminders(),
       runWaitlistOfferJobs(),
+      syncSkeapComplianceProbation({
+        semester: getSkeapComplianceSemester(schedules, now),
+        now,
+      }),
     ]);
-    return NextResponse.json({ ok: true, ...result, waitlistJobs });
+    return NextResponse.json({ ok: true, ...result, waitlistJobs, complianceProbation });
   } catch (error) {
     console.error("Scheduled deadline reminder run failed:", error);
     return NextResponse.json({ error: "Deadline reminder run failed." }, { status: 500 });

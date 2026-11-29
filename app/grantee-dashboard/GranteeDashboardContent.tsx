@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import ReturnedForEditCard from "./ReturnedForEditCard";
 import GranteeWelcomeGate from "./GranteeWelcomeGate";
+import GranteeComplianceWarning from "./GranteeComplianceWarning";
 import AcademicJourneySetup from "./AcademicJourneySetup";
 import { buildSemesterTracker } from "@/lib/semester-progress";
 import {
@@ -27,9 +28,18 @@ import { getAcademicTermScheduleState } from "@/lib/academic-term-schedule";
 import { buildGranteeActivity } from "@/lib/grantee-activity";
 import { resolveGranteeAcademicTimeline, getScheduleSemesterForTargetTerm } from "@/lib/grantee-semester";
 import { isGranteeDueForGraduation } from "@/lib/grantee-due-for-graduation";
+import {
+  formatComplianceProbationDeadline,
+  getSkeapComplianceSemester,
+  syncSkeapComplianceProbation,
+} from "@/lib/skeap-compliance-probation";
 import ExitClearanceSubmission from "./ExitClearanceSubmission";
 
-export default async function GranteeDashboardContent() {
+export default async function GranteeDashboardContent({
+  complianceProbationDays,
+}: {
+  complianceProbationDays: number;
+}) {
   const db = prisma;
   const supabase = await createClient();
   const {
@@ -74,6 +84,13 @@ export default async function GranteeDashboardContent() {
   if (!appUser || appUser.role !== "GRANTEE") {
     redirect("/");
   }
+  const now = new Date();
+  const { schedules } = await getAcademicTermScheduleState(now);
+  await syncSkeapComplianceProbation({
+    semester: getSkeapComplianceSemester(schedules, now),
+    userId: appUser.id,
+    now,
+  });
   const [hasExitClearanceFileNameColumn, hasExitClearanceSubmittedAtColumn] = await Promise.all([
     hasGranteeColumn("exitClearanceFileName"),
     hasGranteeColumn("exitClearanceSubmittedAt"),
@@ -87,6 +104,7 @@ export default async function GranteeDashboardContent() {
     select: {
       id: true,
       status: true,
+      complianceProbationDeadlineAt: true,
       yearLevel: true,
       entryAcademicYear: true,
       entrySemester: true,
@@ -152,8 +170,6 @@ export default async function GranteeDashboardContent() {
   const needsEditCount = submissions.filter((s) => s.status === "REJECTED" || s.status === "RETURNED_FOR_EDIT").length;
 
   const tracker = buildSemesterTracker(submissions);
-  const now = new Date();
-  const { schedules } = await getAcademicTermScheduleState(now);
   const activeSchedule = schedules.find(
     (schedule) => schedule.opensAt <= now && schedule.closesAt >= now,
   );
@@ -292,8 +308,19 @@ export default async function GranteeDashboardContent() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-white via-slate-50/50 to-slate-100/50 text-slate-900">
-      <GranteeWelcomeGate initialShouldShow={!appUser.hasSeenOnboarding} />
+      <GranteeWelcomeGate
+        initialShouldShow={!appUser.hasSeenOnboarding}
+        complianceProbationDays={complianceProbationDays}
+      />
       <div className="mx-auto max-w-7xl px-6 py-10 lg:px-10 lg:py-14">
+        {grantee.complianceProbationDeadlineAt ? (
+          <GranteeComplianceWarning
+            deadlineAt={grantee.complianceProbationDeadlineAt.toISOString()}
+            formattedDeadline={formatComplianceProbationDeadline(grantee.complianceProbationDeadlineAt)}
+            complianceProbationDays={complianceProbationDays}
+            initialNowAt={now.toISOString()}
+          />
+        ) : null}
         <section className="grantee-dashboard-enter relative">
           <div className="pointer-events-none absolute -right-32 -top-32 h-80 w-80 rounded-full bg-gradient-to-br from-sky-400/30 via-cyan-300/20 to-transparent blur-3xl" />
           <div className="pointer-events-none absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-gradient-to-tr from-indigo-400/20 via-blue-300/10 to-transparent blur-3xl" />

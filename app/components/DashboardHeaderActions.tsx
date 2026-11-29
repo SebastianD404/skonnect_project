@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Inbox } from "lucide-react";
 import { useNotificationState } from "./NotificationProvider";
 import { useAuth } from "./AuthProvider";
 import { Avatar } from "@/components/ui/Avatar";
 import { createBrowserClient } from "@/lib/supabase/browser";
+import { getAvatarSessionStorageKey } from "@/lib/avatar-url";
 
 interface DashboardHeaderActionsProps {
   notifications?: string[];
@@ -73,18 +74,72 @@ function getString(value: unknown, fallback = "") {
   return typeof value === "string" ? value : fallback;
 }
 
-function hasSameAvatarResource(first: string, second: string) {
-  if (!first || !second) return false;
-
+function readCachedAvatar(userId: string) {
   try {
-    const baseUrl = "https://skonnect.invalid";
-    const firstUrl = new URL(first, baseUrl);
-    const secondUrl = new URL(second, baseUrl);
-    return firstUrl.origin === secondUrl.origin && firstUrl.pathname === secondUrl.pathname;
+    return window.sessionStorage.getItem(getAvatarSessionStorageKey(userId)) ?? "";
   } catch {
-    return first === second;
+    return "";
   }
 }
+
+const DashboardProfileButton = memo(function DashboardProfileButton({
+  profileName,
+  avatarUrl,
+  expanded,
+  onClick,
+}: {
+  profileName: string;
+  avatarUrl: string;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  const [imageError, setImageError] = useState(false);
+  const lastAvatarUrlRef = useRef(avatarUrl);
+  const initials = profileName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+  useEffect(() => {
+    if (avatarUrl && avatarUrl !== lastAvatarUrlRef.current) {
+      setImageError(false);
+    }
+    lastAvatarUrlRef.current = avatarUrl;
+  }, [avatarUrl]);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center justify-center w-11 h-11 rounded-2xl border border-slate-200/80 bg-white shadow-2xs hover:bg-slate-50 transition-colors duration-150 cursor-pointer shrink-0"
+      aria-expanded={expanded}
+      aria-label={`Open account menu for ${profileName}`}
+      title={profileName}
+    >
+      <span className="relative w-8 h-8 shrink-0">
+        <span className="relative w-8 h-8 rounded-full overflow-hidden bg-slate-100">
+          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-slate-600">
+            {initials}
+          </span>
+          {avatarUrl && !imageError && (
+            <img
+              src={avatarUrl}
+              alt={profileName}
+              className="relative z-10 w-full h-full object-cover object-top"
+              onError={() => setImageError(true)}
+              draggable={false}
+            />
+          )}
+        </span>
+        <span className="absolute -bottom-0.5 -right-0.5 z-20 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-200 bg-white shadow-2xs">
+          <ChevronDown className="h-2.5 w-2.5 text-slate-600" aria-hidden="true" />
+        </span>
+      </span>
+    </button>
+  );
+});
 
 export function DashboardHeaderActions({ notifications = [], supportInboxPath = "/grantee-dashboard/inquiries" }: DashboardHeaderActionsProps) {
   const pathname = usePathname();
@@ -107,9 +162,23 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
   const [profileAvatar, setProfileAvatar] = useState(authUser?.avatarUrl || "");
   const profileAvatarRef = useRef(profileAvatar);
   const profileAvatarUserIdRef = useRef(authUser?.id ?? null);
-  const updateProfileAvatar = useCallback((avatarUrl: string) => {
-    profileAvatarRef.current = avatarUrl;
-    setProfileAvatar(avatarUrl);
+  const updateProfileAvatar = useCallback((
+    avatarUrl: string,
+    userId: string | null = profileAvatarUserIdRef.current,
+  ) => {
+    if (profileAvatarRef.current !== avatarUrl) {
+      profileAvatarRef.current = avatarUrl;
+      setProfileAvatar((current) => current === avatarUrl ? current : avatarUrl);
+    }
+    if (!userId) return;
+    try {
+      const key = getAvatarSessionStorageKey(userId);
+      if (avatarUrl) {
+        window.sessionStorage.setItem(key, avatarUrl);
+      } else {
+        window.sessionStorage.removeItem(key);
+      }
+    } catch {}
   }, []);
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
   const [broadcastNotifications, setBroadcastNotifications] = useState<NotificationItem[]>([]);
@@ -130,6 +199,9 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
   const badgePulseTimerRef = useRef<number | null>(null);
   const isSupportInboxActive =
     pathname === supportInboxPath || pathname.startsWith(`${supportInboxPath}/`);
+  const toggleSettings = useCallback(() => {
+    setOpenPanel((current) => current === "settings" ? "none" : "settings");
+  }, []);
 
   const formatRelativeTime = (createdAt?: string) => {
     if (!createdAt) return "";
@@ -247,82 +319,67 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
   }, []);
 
   useEffect(() => {
-    async function reconcileProfile() {
-      try {
-        const res = await fetch('/api/session', { cache: 'no-store' });
-        if (!res.ok) return;
-        const body = await res.json();
-        const serverUser = body.user;
-        if (!serverUser) return; // not signed in
+    if (!authUser?.id) {
+      profileAvatarUserIdRef.current = null;
+      setProfileId(null);
+      setServerRole(undefined);
+      setProfileName("Your account");
+      setProfileEmail("");
+      updateProfileAvatar("", null);
+      return;
+    }
 
-        const isNewUser = profileAvatarUserIdRef.current !== serverUser.id;
-        profileAvatarUserIdRef.current = serverUser.id;
-        setProfileId(serverUser.id);
+    const userId = authUser.id;
+    profileAvatarUserIdRef.current = userId;
+    setProfileId((current) => current === userId ? current : userId);
+    setServerRole((current) => current === authUser.role ? current : authUser.role);
+    const nextName = authUser.fullName || authUser.email || "Your account";
+    setProfileName((current) => current === nextName ? current : nextName);
+    setProfileEmail((current) => current === (authUser.email || "") ? current : authUser.email || "");
+    const nextAvatar = authUser.avatarUrl || readCachedAvatar(userId);
+    updateProfileAvatar(nextAvatar, userId);
+  }, [
+    authUser?.avatarUrl,
+    authUser?.email,
+    authUser?.fullName,
+    authUser?.id,
+    authUser?.role,
+    updateProfileAvatar,
+  ]);
 
-        // Always sync profile name/email from server to avoid stale local data.
-        if (serverUser.fullName) {
-          localStorage.setItem('skonnect-profile-name', serverUser.fullName);
-          setProfileName(serverUser.fullName);
+  function syncProfile(event: Event) {
+    try {
+      if (event.type === "storage") {
+        const storageEvent = event as StorageEvent;
+        const userId = profileAvatarUserIdRef.current;
+        if (userId && storageEvent.key === getAvatarSessionStorageKey(userId)) {
+          updateProfileAvatar(storageEvent.newValue || "", userId);
+        } else if (storageEvent.key === "skonnect-profile-name") {
+          setProfileName(storageEvent.newValue || "Your account");
+        } else if (storageEvent.key === "skonnect-profile-email") {
+          setProfileEmail(storageEvent.newValue || "");
         }
-        if (serverUser.email) {
-          localStorage.setItem('skonnect-profile-email', serverUser.email);
-          setProfileEmail(serverUser.email);
-        }
-
-        // Prefer the server avatar, but retain the last known image during same-user refetches.
-        const serverAvatar = serverUser.avatarUrl || serverUser.profilePhotoFallbackUrl;
-        try { setServerRole(serverUser.role || ""); } catch {}
-        if (serverAvatar) {
-          const currentAvatar = profileAvatarRef.current;
-          const avatarToKeep = !isNewUser && hasSameAvatarResource(currentAvatar, serverAvatar)
-            ? currentAvatar
-            : serverAvatar;
-          try { localStorage.setItem('skonnect-avatar', avatarToKeep); } catch {}
-          updateProfileAvatar(avatarToKeep);
-        } else if (isNewUser) {
-          try { localStorage.removeItem('skonnect-avatar'); } catch {}
-          updateProfileAvatar('');
-        }
-
-        // Notify other tabs/components that profile changed
-        window.dispatchEvent(new Event('skonnect-profile-updated'));
-
-      } catch {
-        // ignore
+        return;
       }
-    }
 
-      reconcileProfile();
+      const detail = event instanceof CustomEvent
+        ? event.detail as { fullName?: string; email?: string; avatarUrl?: string | null } | undefined
+        : undefined;
+      if (detail?.fullName) setProfileName(detail.fullName);
+      if (detail?.email) setProfileEmail(detail.email);
+      if (detail && Object.prototype.hasOwnProperty.call(detail, "avatarUrl")) {
+        updateProfileAvatar(detail.avatarUrl || "", profileAvatarUserIdRef.current);
+      }
+    } catch {}
+  }
 
-    function syncProfile(event: Event) {
-      try {
-        setProfileName(localStorage.getItem("skonnect-profile-name") || "Your account");
-        setProfileEmail(localStorage.getItem("skonnect-profile-email") || "");
-        if (event.type === "storage" && (event as StorageEvent).key === "skonnect-avatar") {
-          updateProfileAvatar((event as StorageEvent).newValue || "");
-          return;
-        }
-
-        const detail = event instanceof CustomEvent
-          ? event.detail as { avatarUrl?: string | null } | undefined
-          : undefined;
-        if (detail && Object.prototype.hasOwnProperty.call(detail, "avatarUrl")) {
-          updateProfileAvatar(detail.avatarUrl || "");
-          return;
-        }
-
-        const storedAvatar = localStorage.getItem("skonnect-avatar");
-        if (storedAvatar) updateProfileAvatar(storedAvatar);
-      } catch {}
-    }
-
+  useEffect(() => {
     window.addEventListener("storage", syncProfile);
     window.addEventListener("skonnect-profile-updated", syncProfile as EventListener);
 
     return () => {
       window.removeEventListener("storage", syncProfile);
       window.removeEventListener("skonnect-profile-updated", syncProfile as EventListener);
-        // Removed focus and visibility listeners and polling
     };
   }, [updateProfileAvatar]);
 
@@ -658,7 +715,7 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
               handleMarkAllNotificationsAsRead();
             }
           }}
-          className="relative rounded-2xl border border-slate-200 bg-white/95 p-3 text-slate-600 shadow-sm transition hover:border-[#0F3D5C]/40 hover:bg-[#0F3D5C]/5 hover:text-[#0F3D5C]"
+          className="relative inline-flex w-11 h-11 items-center justify-center rounded-2xl border border-slate-200 bg-white/95 text-slate-600 shadow-sm transition hover:border-[#0F3D5C]/40 hover:bg-[#0F3D5C]/5 hover:text-[#0F3D5C]"
           aria-expanded={openPanel === "notifications"}
         >
           <span className="sr-only">Notifications</span>
@@ -848,7 +905,7 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
       <Link
         href={supportInboxPath}
         onClick={markSupportInboxViewed}
-        className={`relative inline-flex rounded-2xl border p-3 shadow-sm transition ${
+        className={`relative inline-flex w-11 h-11 items-center justify-center rounded-2xl border shadow-sm transition ${
           isSupportInboxActive
             ? "border-slate-300/90 bg-slate-200/90 text-slate-900"
             : "border-slate-200 bg-white/95 text-slate-600 hover:border-[#0F3D5C]/40 hover:bg-[#0F3D5C]/5 hover:text-[#0F3D5C]"
@@ -869,25 +926,12 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
       </Link>
 
       <div className="relative">
-        <button
-          type="button"
-          onClick={() => setOpenPanel(openPanel === "settings" ? "none" : "settings")}
-          className="inline-flex items-center gap-2 rounded-full bg-white/95 px-2 py-2 text-left text-slate-700 shadow-sm transition hover:bg-slate-50"
-          aria-expanded={openPanel === "settings"}
-          aria-label={`Open account menu for ${profileName}`}
-          title={profileName}
-        >
-          <Avatar
-            src={profileAvatar}
-            alt={profileName}
-            size={32}
-            className="bg-[#0F3D5C] text-white"
-          />
-
-          <svg viewBox="0 0 24 24" className="h-3 w-3 text-slate-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
+        <DashboardProfileButton
+          profileName={profileName}
+          avatarUrl={profileAvatar}
+          expanded={openPanel === "settings"}
+          onClick={toggleSettings}
+        />
 
         {openPanel === "settings" && (
           <div className="absolute right-0 z-20 mt-2 w-80 overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl">

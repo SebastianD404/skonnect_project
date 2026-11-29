@@ -29,6 +29,10 @@ import {
   getSkeapWaitlistOfferDays,
   setSkeapWaitlistOfferDays,
 } from "@/lib/skeap-waitlist-offers";
+import {
+  getGranteeComplianceProbationDays,
+  setGranteeComplianceProbationDays,
+} from "@/lib/skeap-compliance-probation";
 
 const DEFAULT_SETTINGS = {
   inquiryAlerts: true,
@@ -154,7 +158,13 @@ export async function GET() {
     const cycle = getCurrentAcademicYear();
     const cycleRange = getAcademicYearDateRange(cycle);
     if (!cycleRange) throw new Error("Unable to determine the active SKEAP cycle.");
-    const [waitlistCycleState, totalWaitlisted, capacitySnapshot, waitlistOfferDays] = await Promise.all([
+    const [
+      waitlistCycleState,
+      totalWaitlisted,
+      capacitySnapshot,
+      waitlistOfferDays,
+      granteeComplianceProbationDays,
+    ] = await Promise.all([
       getSkeapWaitlistCycleState(cycle),
       prisma.skeapApplication.count({
         where: {
@@ -164,6 +174,7 @@ export async function GET() {
       }),
       getSkeapCapacitySnapshot(),
       getSkeapWaitlistOfferDays(),
+      getGranteeComplianceProbationDays(),
     ]);
 
     return NextResponse.json({
@@ -172,6 +183,7 @@ export async function GET() {
       settings: appUser.settings ?? DEFAULT_SETTINGS,
       reminderSettings,
       waitlistOfferDays,
+      granteeComplianceProbationDays,
       activeSkeapEducationLevels,
       academicTermSchedules: academicTermSchedules.map((schedule) => ({
         ...schedule,
@@ -223,6 +235,7 @@ export async function POST(request: Request) {
     submissionAlerts,
     skeapReminderOffsets,
     waitlistOfferDays: rawWaitlistOfferDays,
+    granteeComplianceProbationDays: rawGranteeComplianceProbationDays,
     activeSkeapEducationLevels: rawActiveSkeapEducationLevels,
     academicTermSchedules,
     deletedAcademicTermScheduleIds,
@@ -243,6 +256,23 @@ export async function POST(request: Request) {
       );
     }
     parsedWaitlistOfferDays = value;
+  }
+
+  let parsedGranteeComplianceProbationDays: number | undefined;
+  if (rawGranteeComplianceProbationDays !== undefined) {
+    const value =
+      typeof rawGranteeComplianceProbationDays === "number"
+        ? rawGranteeComplianceProbationDays
+        : typeof rawGranteeComplianceProbationDays === "string" && rawGranteeComplianceProbationDays.trim()
+          ? Number(rawGranteeComplianceProbationDays)
+          : Number.NaN;
+    if (!Number.isInteger(value) || value < 1 || value > 365) {
+      return NextResponse.json(
+        { error: "Grantee compliance probation window must be a whole number between 1 and 365 days." },
+        { status: 400 },
+      );
+    }
+    parsedGranteeComplianceProbationDays = value;
   }
 
   let parsedActiveSkeapEducationLevels: SkeapEducationLevelCode[] | undefined;
@@ -437,6 +467,25 @@ export async function POST(request: Request) {
         }
       }
 
+      if (parsedGranteeComplianceProbationDays !== undefined) {
+        const previousDays = await getGranteeComplianceProbationDays(tx);
+        if (previousDays !== parsedGranteeComplianceProbationDays) {
+          const savedSetting = await setGranteeComplianceProbationDays(
+            parsedGranteeComplianceProbationDays,
+            tx,
+          );
+          await writeAuditLog(tx, {
+            action: "UPDATE_GRANTEE_COMPLIANCE_PROBATION_DAYS",
+            actorId: appUser.id,
+            targetTable: "admin_settings",
+            targetId: savedSetting.key,
+            beforeData: { granteeComplianceProbationDays: previousDays },
+            afterData: { granteeComplianceProbationDays: parsedGranteeComplianceProbationDays },
+            metadata: { granteeComplianceProbationDays: parsedGranteeComplianceProbationDays },
+          });
+        }
+      }
+
       if (parsedActiveSkeapEducationLevels) {
         const previousLevels = await getActiveSkeapEducationLevels(tx);
         const educationLevelsChanged =
@@ -613,6 +662,7 @@ export async function POST(request: Request) {
       success: true,
       activeSkeapEducationLevels: savedActiveSkeapEducationLevels,
       waitlistOfferDays: await getSkeapWaitlistOfferDays(),
+      granteeComplianceProbationDays: await getGranteeComplianceProbationDays(),
       academicTermSchedules: savedSchedules.map((schedule) => ({
         ...schedule,
         opensAt: schedule.opensAt.toISOString(),

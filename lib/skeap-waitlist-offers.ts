@@ -418,7 +418,7 @@ export function buildCustomWaitlistOfferEmailTemplate({
             </td>
           </tr>
           <tr>
-            <td class="offer-pad" style="padding:20px 28px 24px;">
+            <td class="offer-pad" align="center" style="padding:20px 28px 24px;text-align:center;">
               <a href="${safeDashboardUrl}" style="display:inline-block;padding:12px 18px;border-radius:9px;background:#0f3d5c;color:#ffffff;font-size:14px;font-weight:bold;line-height:20px;text-decoration:none;">View Application in SKonnect</a>
             </td>
           </tr>

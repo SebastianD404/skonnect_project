@@ -1,4 +1,6 @@
-const waitlistRows = Array.from({ length: 5 }, (_, index) => index);
+import { SkeletonBar } from "../components/AdminSkeletonPrimitives";
+
+const rows = Array.from({ length: 6 }, (_, index) => index);
 
 export default function SkeapWaitlistSkeleton() {
   return (
@@ -7,47 +9,49 @@ export default function SkeapWaitlistSkeleton() {
       aria-label="Loading SKEAP waitlist"
       className="mx-auto flex w-full max-w-7xl flex-col gap-6 animate-pulse motion-reduce:animate-none pb-12"
     >
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-        <div className="max-w-2xl">
-          <div className="h-3 w-44 rounded bg-slate-200" />
-          <div className="mb-1.5 mt-2 h-8 w-56 max-w-full rounded bg-slate-200" />
-          <div className="h-4 w-[38rem] max-w-full rounded bg-slate-100" />
+      <header className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div className="max-w-2xl space-y-2">
+          <SkeletonBar width="w-44" height="h-3" className="rounded-full" />
+          <SkeletonBar width="w-56" height="h-8" className="max-w-full" />
+          <SkeletonBar width="w-[32rem]" height="h-4" className="max-w-full bg-slate-100" />
+          <SkeletonBar width="w-80" height="h-4" className="max-w-full bg-slate-100" />
         </div>
-        <div className="flex flex-col items-stretch gap-3 sm:items-end">
-          <div className="flex shrink-0 flex-wrap items-center gap-4 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-sm">
-            <div className="h-6 w-32 rounded bg-slate-100" />
-            <div className="h-6 w-px bg-slate-200" />
-            <div className="h-4 w-24 rounded bg-slate-100" />
+        <div className="flex shrink-0 items-center gap-3 self-start rounded-2xl border border-slate-200 bg-white px-4 py-3">
+          <div className="flex items-baseline gap-1">
+            <SkeletonBar width="w-7" height="h-6" />
+            <SkeletonBar width="w-2" height="h-5" className="bg-slate-100" />
+            <SkeletonBar width="w-7" height="h-6" />
           </div>
-          <div className="h-10 w-full rounded-xl bg-slate-200 sm:w-56" />
+          <SkeletonBar width="w-20" height="h-3" className="bg-slate-100" />
+          <SkeletonBar width="w-12" height="h-6" className="rounded-full bg-slate-100" />
+          <SkeletonBar width="w-28" height="h-6" className="rounded-full bg-slate-100" />
         </div>
       </header>
 
-      <section className="flex flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="flex flex-col items-center justify-between gap-4 border-b border-slate-100 bg-slate-50/50 p-4 sm:flex-row">
-          <div className="h-9 w-full rounded-full border border-slate-200 bg-white sm:w-80" />
-          <div className="h-9 w-full rounded-lg border border-slate-200 bg-white sm:w-36" />
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex flex-col items-center justify-between gap-4 border-b border-slate-100 bg-slate-50/50 p-4 sm:flex-row sm:pr-6">
+          <SkeletonBar width="w-full sm:w-80" height="h-10" className="rounded-full bg-white ring-1 ring-slate-200" />
+          <SkeletonBar width="w-full sm:w-36" height="h-10" className="rounded-xl" />
         </div>
 
         <div className="flex flex-col gap-3 p-4 md:hidden">
-          {waitlistRows.map((row) => (
-            <article key={row} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          {rows.map((row) => (
+            <article key={row} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex min-w-0 items-start gap-3">
-                <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-200" />
+                <SkeletonBar width="w-10" height="h-10" className="shrink-0 rounded-xl" />
                 <div className="min-w-0 flex-1 space-y-2">
-                  <div className="h-4 w-36 max-w-full rounded bg-slate-200" />
-                  <div className="h-3 w-48 max-w-full rounded bg-slate-100" />
-                  <div className="h-3 w-28 max-w-full rounded bg-slate-100" />
+                  <SkeletonBar width="w-36" height="h-4" className="max-w-full" />
+                  <SkeletonBar width="w-48" height="h-3" className="max-w-full bg-slate-100" />
+                  <SkeletonBar width="w-24" height="h-6" className="rounded-full bg-slate-100" />
                 </div>
               </div>
               <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
-                <div className="h-3 w-40 max-w-full rounded bg-slate-200" />
-                <div className="h-3 w-52 max-w-full rounded bg-slate-100" />
-                <div className="h-3 w-32 rounded bg-slate-100" />
+                <SkeletonBar width="w-40" height="h-3" className="max-w-full" />
+                <SkeletonBar width="w-52" height="h-3" className="max-w-full bg-slate-100" />
+                <SkeletonBar width="w-32" height="h-3" className="bg-slate-100" />
               </div>
-              <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
-                <div className="h-10 flex-1 rounded-xl bg-emerald-100" />
-                <div className="h-10 w-24 rounded-xl bg-rose-50" />
+              <div className="flex justify-end border-t border-slate-100 pt-3">
+                <SkeletonBar width="w-8" height="h-8" className="rounded-lg" />
               </div>
             </article>
           ))}
@@ -55,35 +59,39 @@ export default function SkeapWaitlistSkeleton() {
 
         <div className="hidden w-full overflow-x-auto whitespace-nowrap md:block">
           <table className="w-full border-collapse whitespace-nowrap text-left text-sm">
-            <thead className="bg-gradient-to-r from-slate-900 to-cyan-900">
+            <thead className="h-11 bg-[#0B3B52]">
               <tr>
-                {["w-14", "w-24", "w-28", "w-20", "w-16"].map((width, index) => (
-                  <th key={index} className={`px-6 py-4 ${index === 4 ? "text-right" : ""}`}>
-                    <div className={`h-3 rounded bg-slate-600 ${width} ${index === 4 ? "ml-auto" : ""}`} />
+                {["w-20", "w-24", "w-32", "w-20", "w-20"].map((width, column) => (
+                  <th key={column} className="px-6">
+                    <SkeletonBar width={width} height="h-3" className="rounded-full bg-white/20" />
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {waitlistRows.map((row) => (
+              {rows.map((row) => (
                 <tr key={row} className="align-top">
-                  <td className="px-6 py-4"><div className="h-6 w-10 rounded bg-slate-200" /></td>
+                  <td className="px-6 py-4">
+                    <SkeletonBar width="w-10" height="h-6" />
+                  </td>
                   <td className="px-6 py-4">
                     <div className="space-y-2">
-                      <div className="h-4 w-36 rounded bg-slate-200" />
-                      <div className="h-3 w-44 rounded bg-slate-100" />
-                      <div className="h-3 w-28 rounded bg-slate-100" />
+                      <SkeletonBar width="w-36" height="h-4" />
+                      <SkeletonBar width="w-44" height="h-3" className="bg-slate-100" />
+                      <SkeletonBar width="w-24" height="h-6" className="rounded-full bg-slate-100" />
                     </div>
                   </td>
                   <td className="px-6 py-4">
                     <div className="space-y-2">
-                      <div className="h-4 w-32 rounded bg-slate-200" />
-                      <div className="h-3 w-28 rounded bg-slate-100" />
+                      <SkeletonBar width="w-32" height="h-4" />
+                      <SkeletonBar width="w-44" height="h-3" className="bg-slate-100" />
                     </div>
                   </td>
-                  <td className="px-6 py-4"><div className="h-4 w-24 rounded bg-slate-100" /></td>
                   <td className="px-6 py-4">
-                    <div className="ml-auto h-9 w-36 rounded-lg bg-slate-200" />
+                    <SkeletonBar width="w-24" height="h-4" className="bg-slate-100" />
+                  </td>
+                  <td className="px-6 py-4 text-center">
+                    <SkeletonBar width="w-8" height="h-8" className="mx-auto rounded-lg" />
                   </td>
                 </tr>
               ))}
@@ -91,15 +99,15 @@ export default function SkeapWaitlistSkeleton() {
           </table>
         </div>
 
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/50 px-4 py-3.5 sm:flex-row sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 px-5 py-3.5">
           <div className="flex items-center gap-4">
-            <div className="h-4 w-24 rounded bg-slate-200" />
-            <div className="h-7 w-20 rounded-lg bg-white ring-1 ring-slate-200" />
+            <SkeletonBar width="w-32" height="h-4" className="bg-slate-100" />
+            <SkeletonBar width="w-24" height="h-8" className="rounded-lg bg-white ring-1 ring-slate-200" />
           </div>
           <div className="flex items-center gap-2">
-            <div className="h-8 w-20 rounded-lg bg-white ring-1 ring-slate-200" />
-            <div className="h-4 w-24 rounded bg-slate-100" />
-            <div className="h-8 w-20 rounded-lg bg-white ring-1 ring-slate-200" />
+            <SkeletonBar width="w-16" height="h-8" className="rounded-lg bg-white ring-1 ring-slate-200" />
+            <SkeletonBar width="w-24" height="h-4" className="bg-slate-100" />
+            <SkeletonBar width="w-16" height="h-8" className="rounded-lg bg-white ring-1 ring-slate-200" />
           </div>
         </div>
       </section>

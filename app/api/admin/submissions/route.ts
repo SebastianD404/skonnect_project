@@ -241,6 +241,8 @@ export async function GET(request: NextRequest) {
       coeStatus: true,
       gradesStatus: true,
       reviewNotes: true,
+      coeReviewNotes: true,
+      gradesReviewNotes: true,
       ...(includeResubmittedFields ? { resubmittedFields: true } : {}),
       ...(includeFlaggedFields ? { flaggedFields: true } : {}),
       submittedAt: true,

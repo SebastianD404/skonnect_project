@@ -76,6 +76,8 @@ export default async function MemberRecordsPage({ searchParams }: {
           records={records}
           initialQuery={query}
           totalCount={totalCount}
+          page={page}
+          pageSize={pageSize}
         />
 
         <AdminTablePaginationFooter

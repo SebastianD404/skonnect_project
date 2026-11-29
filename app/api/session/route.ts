@@ -4,6 +4,7 @@ import { ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { reconcileApprovedSkeapGrantee } from "@/lib/reconcile-approved-skeap-grantee";
 import { formatAddressParts, formatKkAddress, normalizeAddressText } from "@/lib/address";
+import { getAvatarUrl } from "@/lib/avatar-url";
 
 const OFFICIAL_SITE_SEGMENTS = ["Bayabas", "Shamolog", "Shamlolog", "Balangabang", "Cogcoga", "Dreamland - Piripin Bato", "Km 4", "Km 5", "Toyong"];
 
@@ -93,8 +94,9 @@ export async function GET() {
 
   const metadataAvatar = (user.user_metadata as any)?.avatar_url || (user.user_metadata as any)?.avatarUrl || null;
   const kkProfilePhotoUrl = latestKkRegistration?.photoFileUrl || null;
-  const profilePhotoFallbackUrl = metadataAvatar || kkProfilePhotoUrl;
-  const avatarPath = profile.avatarUrl || profilePhotoFallbackUrl;
+  const profilePhotoFallbackUrl = getAvatarUrl(metadataAvatar || kkProfilePhotoUrl);
+  const avatarPath = profile.avatarUrl || metadataAvatar || kkProfilePhotoUrl;
+  const avatarUrl = getAvatarUrl(avatarPath);
   const kkProfileAddress = formatAddressParts([kkProfile?.purok, kkProfile?.barangay, kkProfile?.addressLine]);
   const registrationAddress = formatKkAddress(latestKkRegistration?.address || "");
   const autofillAddress =
@@ -118,24 +120,5 @@ export async function GET() {
     latestKkRegistration,
   };
 
-  if (avatarPath) {
-    const isPrivateDocumentUrl = avatarPath.startsWith("/api/private-documents/");
-    if (
-      !isPrivateDocumentUrl &&
-      !avatarPath.startsWith("http://") &&
-      !avatarPath.startsWith("https://")
-    ) {
-      try {
-        const signed = await supabase.storage.from("avatars").createSignedUrl(avatarPath, 60 * 60 * 24 * 7);
-        const signedUrl = signed.data?.signedUrl;
-        return NextResponse.json({ user: { ...profileWithApp, avatarUrl: signedUrl || avatarPath } });
-      } catch (e) {
-        return NextResponse.json({ user: { ...profileWithApp, avatarUrl: avatarPath } });
-      }
-    }
-
-    return NextResponse.json({ user: { ...profileWithApp, avatarUrl: avatarPath } });
-  }
-
-  return NextResponse.json({ user: profileWithApp });
+  return NextResponse.json({ user: { ...profileWithApp, avatarUrl } });
 }

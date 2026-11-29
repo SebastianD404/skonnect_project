@@ -77,38 +77,19 @@ html {
   background-color: #94a3b8;
 }
 
-.review-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
-  column-gap: 20px;
-  row-gap: 10px;
-  min-height: 0;
-}
-
 .review-card {
   display: flex;
-  height: 100%;
-  min-height: 0;
+  height: auto;
   flex-direction: column;
   gap: 0;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid rgb(226 232 240 / 80%);
-  border-radius: 20px;
-  background: #ffffff;
   box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 }
 
 .review-card__header {
   display: flex;
   flex: none;
-  height: 36px;
-  margin-bottom: 12px;
   min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .review-card__title {
@@ -139,40 +120,7 @@ html {
   text-align: center;
 }
 
-.review-card__notes {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.review-card__notes label {
-  flex: none;
-  display: block;
-  margin: 16px 0 8px;
-  color: #1e293b;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.review-card__notes textarea {
-  width: 100%;
-  min-height: 140px;
-  flex: 1;
-  resize: none;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  background: #f8fafc;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: 13px;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
 .review-card__notes textarea:focus {
-  border-color: #38bdf8;
   outline: none;
   box-shadow: 0 0 0 3px rgb(56 189 248 / 18%);
 }
@@ -242,20 +190,6 @@ html {
   border-color: #d1fae5;
   background: #d1fae5;
   color: #047857;
-}
-
-@media (max-width: 767px) {
-  .review-grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    height: auto;
-  }
-
-  .review-card {
-    height: auto;
-    min-height: 360px;
-  }
-
 }
 
 :root {

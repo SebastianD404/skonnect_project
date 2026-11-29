@@ -84,6 +84,8 @@ model Grantee {
   id                             String                              @id @default(uuid())
   userId                         String                              @unique
   status                         GranteeStatus                       @default(ACTIVE)
+  complianceProbationDeadlineAt DateTime?
+  complianceProbationSemester   String?
   revocationReason               String?
   revocationNotes                String?
   revocationProofPath            String?                             @map("revocation_proof_path")
@@ -158,6 +160,8 @@ model Submission {
   status                     SubmissionStatus    @default(PENDING)
   reviewedById               String?
   reviewNotes                String?
+  coeReviewNotes             String?
+  gradesReviewNotes          String?
   submittedAt                DateTime            @default(now())
   reviewedAt                 DateTime?
   physicalVerifiedBy         String?
@@ -628,9 +632,10 @@ model ChatMessage {
 }
 
 model AdminSettings {
-  key               String  @id
-  totalBudget       Int     @default(0)
-  youthHeroImageUrl String?
+  key                            String  @id
+  totalBudget                    Int     @default(0)
+  youthHeroImageUrl              String?
+  granteeComplianceProbationDays Int     @default(30)
 
   @@map("admin_settings")
 }

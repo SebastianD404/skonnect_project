@@ -1,0 +1,60 @@
+export type AdminApplicationDocument = {
+  id: string;
+  requirementLabel: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType: string;
+  screeningStatus: string;
+  isImage: boolean;
+  verified: boolean;
+  verificationStatus?: string;
+  ocrNameStatus?: string;
+  ocrNameMessage?: string;
+  manualReview?: boolean;
+};
+
+export type AdminApplicationFormData = {
+  educationLevel?: string;
+  currentCourse?: string;
+  yearLevel?: string;
+  gwa?: number | null;
+  grades?: Array<{ subject?: string; grade?: string | number }>;
+  applicantName?: string;
+  permanentAddress?: string;
+  dateOfBirth?: string;
+  placeOfBirth?: string;
+  age?: number;
+  civilStatus?: string;
+  gender?: string;
+  fathersName?: string;
+  fathersOccupation?: string;
+  fathersContact?: string;
+  mothersMaidenName?: string;
+  mothersOccupation?: string;
+  mothersContact?: string;
+  contactNumber?: string;
+  emailAddress?: string;
+  registeredSKVoter?: string;
+  totalFamilyMonthlyIncome?: string;
+  photoFileUrl?: string;
+  uploadedFiles?: unknown;
+};
+
+export type AdminApplicationDocumentsRecord = {
+  id: string;
+  applicantName: string;
+  applicantEmail: string;
+  applicantPhoneNumber?: string;
+  submittedAt: string;
+  status: string;
+  school?: string;
+  educationLevel?: string;
+  currentCourse?: string;
+  yearLevel?: string;
+  age?: number | null;
+  waitlistPosition?: number | null;
+  noticeStatus?: "Waiting in Queue" | "Notice Sent";
+  noticeDeadline?: string | null;
+  documents: AdminApplicationDocument[];
+  application?: AdminApplicationFormData;
+};

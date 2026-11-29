@@ -9,6 +9,7 @@ import SkeapApplicationFormModal from "@/components/SkeapApplicationFormModal";
 import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
 import AdminPaginationControls from "../AdminPaginationControls";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
+import AdminApplicationDocumentsModal from "@/components/admin/AdminApplicationDocumentsModal";
 import {
   CORE_UPLOAD_KEYS,
   getLatestSkeapResubmissionUploadKeys,
@@ -20,6 +21,10 @@ import {
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { formatActivityTimestamp } from "@/lib/utils";
 import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
+import type {
+  AdminApplicationDocument,
+  AdminApplicationDocumentsRecord,
+} from "@/lib/admin-application-documents";
 
 interface DocumentItem {
   id: string;
@@ -77,6 +82,7 @@ interface UploadGroup {
   ocrNameStatus?: SkeapOcrNameStatus;
   ocrNameMessage?: string;
   adminRemark?: string;
+  fileType?: string;
 }
 
 interface ApplicationRecord {
@@ -128,8 +134,84 @@ interface ApplicationRecord {
     physicalDocumentsConfirmed?: boolean;
     physicalVerificationDeadline?: string | null;
     photoFileUrl?: string;
+    uploadedFiles?: unknown;
   };
   messages: ApplicationMessage[];
+}
+
+function toAdminApplicationDocumentsRecord(
+  application: ApplicationRecord,
+): AdminApplicationDocumentsRecord {
+  const documentsByUrl = new Map(
+    application.documents.map((document) => [document.previewUrl, document]),
+  );
+  const documents: AdminApplicationDocument[] = application.uploadGroups?.length
+    ? application.uploadGroups
+        .filter((group) => Boolean(group.url))
+        .map((group) => {
+          const matchingDocument = documentsByUrl.get(group.url);
+          return {
+            id: group.key,
+            requirementLabel: group.label,
+            fileName: group.name || group.label,
+            fileUrl: group.url,
+            mimeType: group.fileType ||
+              (group.type.toLowerCase() === "pdf"
+                ? "application/pdf"
+                : group.isImage
+                  ? "image/*"
+                  : "application/octet-stream"),
+            screeningStatus: matchingDocument?.status ??
+              (group.verified
+                ? "Screened"
+                : group.manualReview
+                  ? "Needs Admin Review"
+                  : group.verificationStatus === "AUTO_VERIFIED"
+                    ? "Auto-verified"
+                    : "Pending review"),
+            isImage: group.isImage,
+            verified: Boolean(group.verified),
+            verificationStatus: group.verificationStatus,
+            ocrNameStatus: group.ocrNameStatus,
+            ocrNameMessage: group.ocrNameMessage,
+            manualReview: group.manualReview,
+          };
+        })
+    : application.documents
+        .filter((document) => Boolean(document.previewUrl))
+        .map((document) => ({
+          id: document.id,
+          requirementLabel: document.label,
+          fileName: document.fileName || document.label,
+          fileUrl: document.previewUrl,
+          mimeType: document.type.toLowerCase() === "pdf"
+            ? "application/pdf"
+            : document.isImage
+              ? "image/*"
+              : "application/octet-stream",
+          screeningStatus: document.status ?? (document.verified ? "Screened" : "Pending review"),
+          isImage: document.isImage,
+          verified: document.verified,
+          verificationStatus: document.verificationStatus,
+          ocrNameStatus: document.ocrNameStatus,
+          ocrNameMessage: document.ocrNameMessage,
+        }));
+
+  return {
+    id: application.id,
+    applicantName: application.applicantName,
+    applicantEmail: application.applicantEmail,
+    applicantPhoneNumber: application.applicantPhoneNumber,
+    submittedAt: application.submittedAt,
+    status: application.status,
+    school: application.school,
+    educationLevel: application.application?.educationLevel,
+    currentCourse: application.application?.currentCourse,
+    yearLevel: application.yearLevel,
+    age: application.application?.age ?? null,
+    documents,
+    application: application.application,
+  };
 }
 
 interface ApplicationMetricCardProps {
@@ -826,6 +908,8 @@ export default function SkeapApplicationsClient({
   );
 
   const [showApplicationForm, setShowApplicationForm] = useState(false);
+  const [documentsModalApplication, setDocumentsModalApplication] =
+    useState<AdminApplicationDocumentsRecord | null>(null);
   const { isDownloadingPdf, downloadError, setDownloadError, download } =
     useSkeapApplicationPdfDownload(
       selectedApplication
@@ -2241,6 +2325,15 @@ export default function SkeapApplicationsClient({
                       <div className="mt-3 flex w-full items-center gap-2 sm:mt-0 sm:w-auto">
                         <button
                           type="button"
+                          onClick={() => setDocumentsModalApplication(toAdminApplicationDocumentsRecord(selectedApplication))}
+                          title="Open Admin application and document viewer"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-cyan-700 bg-cyan-50 px-3 py-2 text-xs font-semibold text-cyan-900 shadow-sm transition-colors hover:bg-cyan-100 sm:flex-none"
+                        >
+                          <FileCheck2 className="h-4 w-4" aria-hidden="true" />
+                          <span>Review Documents</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setShowApplicationForm(true)}
                           title="Preview application form"
                           className="inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 sm:flex-none"
@@ -2980,6 +3073,15 @@ export default function SkeapApplicationsClient({
         application={selectedApplication?.application}
         downloadHref={`/api/applications/${selectedApplication?.id}/download`}
       />
+
+      {documentsModalApplication ? (
+        <AdminApplicationDocumentsModal
+          key={documentsModalApplication.id}
+          isOpen
+          application={documentsModalApplication}
+          onClose={() => setDocumentsModalApplication(null)}
+        />
+      ) : null}
 
       {downloadError ? (
         <FloatingFeedback

@@ -4,10 +4,15 @@ import { getSkeapCapacitySnapshot } from "@/lib/skeap-capacity";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { getAcademicYearDateRange } from "@/lib/semester";
 import { getExactAge } from "@/lib/skeap-age";
+import { getUploadGroups } from "@/lib/skeap-upload";
 import {
   getSkeapWaitlistCycle,
   getSkeapWaitlistCycleState,
 } from "@/lib/skeap-waitlist-cycle";
+import type {
+  AdminApplicationDocument,
+  AdminApplicationDocumentsRecord,
+} from "@/lib/admin-application-documents";
 
 export async function reindexSkeapWaitlist(
   tx: Prisma.TransactionClient,
@@ -35,6 +40,7 @@ export async function reindexSkeapWaitlist(
 
 export type SkeapWaitlistApplication = {
   id: string;
+  applicationId: string;
   waitlistPosition: number | null;
   waitlistOfferStatus: "NONE" | "OFFERED" | "EXPIRED";
   waitlistOfferedAt: string | null;
@@ -50,6 +56,7 @@ export type SkeapWaitlistApplication = {
   currentCourse: string;
   yearLevel: string;
   age: number | null;
+  applicationDetails?: AdminApplicationDocumentsRecord;
 };
 
 export type SkeapWaitlistSnapshot = {
@@ -62,6 +69,20 @@ export type SkeapWaitlistSnapshot = {
   isClosed: boolean;
   applications: SkeapWaitlistApplication[];
 };
+
+function normalizeWaitlistGrades(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const grades = value.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null || !("grade" in entry)) return [];
+    const grade = entry.grade;
+    if (typeof grade !== "string" && typeof grade !== "number") return [];
+    return [{
+      ...("subject" in entry && typeof entry.subject === "string" ? { subject: entry.subject } : {}),
+      grade,
+    }];
+  });
+  return grades.length ? grades : undefined;
+}
 
 export async function getSkeapWaitlistSnapshot(
   programIdOrCycle?: string,
@@ -94,11 +115,32 @@ export async function getSkeapWaitlistSnapshot(
         currentCourse: true,
         yearLevel: true,
         dateOfBirth: true,
+        gwa: true,
+        grades: true,
+        permanentAddress: true,
+        placeOfBirth: true,
+        civilStatus: true,
+        gender: true,
+        fathersName: true,
+        fathersOccupation: true,
+        fathersContact: true,
+        mothersMaidenName: true,
+        mothersOccupation: true,
+        mothersContact: true,
+        totalFamilyMonthlyIncome: true,
+        photoFileUrl: true,
+        uploadedFiles: true,
         user: {
           select: {
             fullName: true,
             email: true,
             kkProfile: { select: { birthDate: true } },
+            profilingRegistrations: {
+              where: { program: "KK" },
+              orderBy: { submittedAt: "desc" },
+              take: 1,
+              select: { registeredSKVoter: true },
+            },
           },
         },
       },
@@ -172,9 +214,45 @@ export async function getSkeapWaitlistSnapshot(
     isClosed: cycleState.isClosed,
     applications: applications.map((application, index) => {
       const hasManualOffer = manualHeldOfferIds.has(application.id);
+      const age = getExactAge(application.user.kkProfile?.birthDate ?? application.dateOfBirth);
+      const waitlistPosition = application.waitlistFinalPosition ?? index + 1;
+      const uploadGroups = getUploadGroups(application.uploadedFiles);
+      const documents: AdminApplicationDocument[] = uploadGroups
+        .filter((group) => Boolean(group.url))
+        .map((group) => ({
+          id: group.key,
+          requirementLabel: group.label,
+          fileName: group.name || group.label,
+          fileUrl: group.url,
+          mimeType: group.fileType ||
+            (group.type.toLowerCase() === "pdf"
+              ? "application/pdf"
+              : group.isImage
+                ? "image/*"
+                : "application/octet-stream"),
+          screeningStatus: group.verified
+            ? "Screened"
+            : group.manualReview
+              ? "Needs Admin Review"
+              : group.verificationStatus === "AUTO_VERIFIED"
+                ? "Auto-verified"
+                : "Pending review",
+          isImage: group.isImage,
+          verified: Boolean(group.verified),
+          verificationStatus: group.verificationStatus,
+          ocrNameStatus: group.ocrNameStatus,
+          ocrNameMessage: group.ocrNameMessage,
+          manualReview: group.manualReview,
+        }));
+      const applicantName =
+        application.applicantName || application.user.fullName || application.user.email;
+      const emailAddress = application.emailAddress || application.user.email;
+      const contactNumber = application.contactNumber;
+      const noticeStatus = hasManualOffer ? "Notice Sent" : "Waiting in Queue";
       return {
         id: application.id,
-        waitlistPosition: application.waitlistFinalPosition ?? index + 1,
+        applicationId: application.id,
+        waitlistPosition,
         waitlistOfferStatus: hasManualOffer
           ? "OFFERED"
           : "NONE",
@@ -196,7 +274,53 @@ export async function getSkeapWaitlistSnapshot(
         educationLevel: application.educationLevel,
         currentCourse: application.currentCourse,
         yearLevel: application.yearLevel,
-        age: getExactAge(application.user.kkProfile?.birthDate ?? application.dateOfBirth),
+        age,
+        applicationDetails: {
+          id: application.id,
+          applicantName,
+          applicantEmail: emailAddress,
+          applicantPhoneNumber: contactNumber ?? undefined,
+          submittedAt: application.submittedAt.toISOString(),
+          status: "WAITLISTED",
+          school: normalizeSkeapSchoolName(application.school),
+          educationLevel: application.educationLevel ?? undefined,
+          currentCourse: application.currentCourse,
+          yearLevel: application.yearLevel,
+          age,
+          waitlistPosition,
+          noticeStatus,
+          noticeDeadline: hasManualOffer
+            ? application.waitlistOfferExpiresAt?.toISOString() ?? null
+            : null,
+          documents,
+          application: {
+            educationLevel: application.educationLevel ?? undefined,
+            currentCourse: application.currentCourse,
+            yearLevel: application.yearLevel,
+            gwa: application.gwa,
+            grades: normalizeWaitlistGrades(application.grades),
+            applicantName,
+            permanentAddress: application.permanentAddress ?? undefined,
+            dateOfBirth: application.dateOfBirth?.toISOString(),
+            placeOfBirth: application.placeOfBirth ?? undefined,
+            age: age ?? undefined,
+            civilStatus: application.civilStatus ?? undefined,
+            gender: application.gender ?? undefined,
+            fathersName: application.fathersName ?? undefined,
+            fathersOccupation: application.fathersOccupation ?? undefined,
+            fathersContact: application.fathersContact ?? undefined,
+            mothersMaidenName: application.mothersMaidenName ?? undefined,
+            mothersOccupation: application.mothersOccupation ?? undefined,
+            mothersContact: application.mothersContact ?? undefined,
+            contactNumber: contactNumber ?? undefined,
+            emailAddress,
+            registeredSKVoter:
+              application.user.profilingRegistrations?.[0]?.registeredSKVoter ?? undefined,
+            totalFamilyMonthlyIncome: application.totalFamilyMonthlyIncome ?? undefined,
+            photoFileUrl: application.photoFileUrl ?? undefined,
+            uploadedFiles: application.uploadedFiles ?? undefined,
+          },
+        },
       };
     }),
   };

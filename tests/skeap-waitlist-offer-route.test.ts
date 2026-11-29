@@ -176,6 +176,48 @@ describe("SKEAP manual waitlist slot offer", () => {
     }));
   });
 
+  it("sends a notice to the 50th waitlisted applicant when a slot is available", async () => {
+    mocks.findApplication.mockResolvedValue({
+      id: "application-1",
+      status: "WAITLISTED",
+      submittedAt: new Date("2026-10-01T00:00:00.000Z"),
+      applicantName: "Queue Position 50",
+      emailAddress: "applicant@example.com",
+      userId: "user-1",
+      waitlistOfferStatus: "NONE",
+      waitlistOfferedAt: null,
+      waitlistOfferExpiresAt: null,
+      waitlistPosition: 50,
+      user: { fullName: "Queue Position 50", email: "applicant@example.com" },
+    });
+    const activeOffers = Array.from({ length: 49 }, (_, index) => ({
+      id: `application-${index + 1}`,
+      userId: `user-${index + 1}`,
+      waitlistOfferExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    }));
+    mocks.findActiveOffers.mockResolvedValue(activeOffers);
+    mocks.findManualOfferNotifications.mockResolvedValue(
+      activeOffers.map((offer) => ({ userId: offer.userId, sourceKey: "", message })),
+    );
+    mocks.capacitySnapshot.mockResolvedValue({ availableSlots: 50 });
+
+    const response = await POST(createRequest(), {
+      params: Promise.resolve({ id: "application-1" }),
+    });
+
+    if (!response) throw new Error("Offer endpoint did not return a response.");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      application: {
+        id: "application-1",
+        queuePosition: 50,
+        waitlistOfferStatus: "OFFERED",
+      },
+    });
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the updated cross-matching title when extending an existing offer", async () => {
     const previousDeadline = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
     const deadline = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);

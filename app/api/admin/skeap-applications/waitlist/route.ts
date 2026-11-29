@@ -80,6 +80,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         applications: candidates.map((application) => ({
           id: application.id,
+          applicationId: application.id,
           waitlistPosition: null,
           waitlistOfferStatus: "NONE",
           waitlistOfferedAt: null,

@@ -43,6 +43,8 @@ export default async function GranteeDocumentsPage() {
     gradesStatus: SubmissionStatus;
     ocrStatus: "OCR_PENDING" | "OCR_DONE" | "OCR_NEEDS_REVIEW" | "OCR_FAILED" | null;
     reviewNotes: string | null;
+    coeReviewNotes: string | null;
+    gradesReviewNotes: string | null;
     flaggedFields: string[];
     resubmittedFields: string[];
     submittedAt: Date;
@@ -64,6 +66,8 @@ export default async function GranteeDocumentsPage() {
           gradesStatus: true,
           ocrStatus: true,
           reviewNotes: true,
+          coeReviewNotes: true,
+          gradesReviewNotes: true,
           flaggedFields: true,
           resubmittedFields: true,
           submittedAt: true,
@@ -90,6 +94,8 @@ export default async function GranteeDocumentsPage() {
           coeStatus: true,
           gradesStatus: true,
           reviewNotes: true,
+          coeReviewNotes: true,
+          gradesReviewNotes: true,
           submittedAt: true,
           reviewedAt: true,
           gradeFileUrl: true,
@@ -115,6 +121,8 @@ export default async function GranteeDocumentsPage() {
     gradesStatus: submission.gradesStatus,
     ocrStatus: submission.ocrStatus,
     reviewNotes: submission.reviewNotes,
+    coeReviewNotes: submission.coeReviewNotes,
+    gradesReviewNotes: submission.gradesReviewNotes,
     flaggedFields: submission.flaggedFields,
     resubmittedFields: submission.resubmittedFields,
     submittedAt: submission.submittedAt.toISOString(),

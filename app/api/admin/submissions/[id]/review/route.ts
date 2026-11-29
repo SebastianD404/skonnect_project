@@ -22,17 +22,23 @@ import {
   writeGranteeSubmissionNotification,
 } from "@/lib/grantee-submission-notifications";
 import { getGranteeGraduationProgress } from "@/lib/grantee-graduation-readiness";
+import { syncSkeapComplianceProbation } from "@/lib/skeap-compliance-probation";
 import {
   buildIdentityFingerprint,
   parseSkeapApplicantName,
 } from "@/lib/skeap-application-guard";
 
 type DocumentType = "coe" | "grades";
+type PackageReviewDecision = "APPROVED" | "RETURN" | null;
 
 type ReviewBody = {
   documentType?: DocumentType;
   action?: string;
   reviewNotes?: string;
+  coeDecision?: PackageReviewDecision;
+  coeNotes?: string;
+  gradeDecision?: PackageReviewDecision;
+  gradeNotes?: string;
   flaggedFields?: string[];
   reason?: string;
   additionalNotes?: string;
@@ -47,6 +53,36 @@ async function refreshActiveGranteesView() {
     console.error("Academic submission was reviewed, but the active grantee view could not be refreshed:", error);
     throw new Error("ACTIVE_GRANTEE_VIEW_REFRESH_FAILED");
   }
+}
+
+function getReturnedDocumentsSummary({
+  coeStatus,
+  gradesStatus,
+  coeNotes,
+  gradeNotes,
+  fallbackNotes,
+}: {
+  coeStatus: string;
+  gradesStatus: string;
+  coeNotes: string | null;
+  gradeNotes: string | null;
+  fallbackNotes?: string | null;
+}) {
+  const returnedDocuments = [
+    ...(coeStatus === "RETURNED_FOR_EDIT"
+      ? [{ label: "Certificate of Enrollment", notes: coeNotes?.trim() || fallbackNotes?.trim() || "" }]
+      : []),
+    ...(gradesStatus === "RETURNED_FOR_EDIT"
+      ? [{ label: "Grade Report", notes: gradeNotes?.trim() || fallbackNotes?.trim() || "" }]
+      : []),
+  ];
+  const documentLabel = returnedDocuments.length === 2
+    ? "Certificate of Enrollment and Grade Report"
+    : returnedDocuments[0]?.label ?? "submission";
+  const reviewerNotes = returnedDocuments
+    .map(({ label, notes }) => `${label}:\n${notes}`)
+    .join("\n\n");
+  return { documentLabel, reviewerNotes };
 }
 
 export async function POST(
@@ -116,14 +152,21 @@ export async function POST(
       action !== "RETURN_FOR_UPDATE" &&
       action !== "REVOKE" &&
       action !== "VERIFY_DIGITAL" &&
-      action !== "CONFIRM_PHYSICAL_CTC"
+      action !== "CONFIRM_PHYSICAL_CTC" &&
+      action !== "COMMIT_PACKAGE_REVIEW"
     ) {
       return NextResponse.json({ error: "Invalid review action" }, { status: 400 });
     }
 
     const isPhysicalVerificationAction =
       action === "VERIFY_DIGITAL" || action === "CONFIRM_PHYSICAL_CTC";
-    if (!isPhysicalVerificationAction && action !== "REVOKE" && documentType !== "coe" && documentType !== "grades") {
+    if (
+      !isPhysicalVerificationAction &&
+      action !== "REVOKE" &&
+      action !== "COMMIT_PACKAGE_REVIEW" &&
+      documentType !== "coe" &&
+      documentType !== "grades"
+    ) {
       return NextResponse.json({ error: "Invalid document type" }, { status: 400 });
     }
 
@@ -170,6 +213,9 @@ export async function POST(
         coeStatus: true,
         gradesStatus: true,
         reviewNotes: true,
+        coeReviewNotes: true,
+        gradesReviewNotes: true,
+        requiresStrictManualReview: true,
         grantee: {
           select: {
             id: true,
@@ -184,9 +230,240 @@ export async function POST(
     if (!existing) {
       return NextResponse.json({ error: "Submission not found" }, { status: 404 });
     }
+    if (action === "COMMIT_PACKAGE_REVIEW" && (!existing.grantee?.user || !existing.grantee.userId)) {
+      return NextResponse.json({ error: "The grantee account for this submission could not be found." }, { status: 409 });
+    }
     if (existing.grantee?.status === "GRADUATED") {
       return NextResponse.json({ error: "Graduated scholar submissions are locked for statutory retention." }, { status: 409 });
     }
+    if (action === "COMMIT_PACKAGE_REVIEW") {
+      const isDecision = (value: unknown): value is PackageReviewDecision =>
+        value === null || value === "APPROVED" || value === "RETURN";
+      if (!isDecision(body.coeDecision) || !isDecision(body.gradeDecision)) {
+        return NextResponse.json({ error: "Choose a valid decision for each document." }, { status: 400 });
+      }
+      if (
+        (body.coeNotes !== undefined && typeof body.coeNotes !== "string") ||
+        (body.gradeNotes !== undefined && typeof body.gradeNotes !== "string")
+      ) {
+        return NextResponse.json({ error: "Document review notes must be text." }, { status: 400 });
+      }
+
+      const coeDecision = body.coeDecision;
+      const gradeDecision = body.gradeDecision;
+      const coeNotes = body.coeNotes?.trim() ?? "";
+      const gradeNotes = body.gradeNotes?.trim() ?? "";
+      const hasReturn =
+        coeDecision === "RETURN" || gradeDecision === "RETURN";
+      const approvesPackage =
+        coeDecision === "APPROVED" && gradeDecision === "APPROVED";
+
+      if (!hasReturn && !approvesPackage) {
+        return NextResponse.json(
+          { error: "Mark both documents approved, or mark at least one document for return." },
+          { status: 400 },
+        );
+      }
+      if (
+        (coeDecision === "RETURN" && !coeNotes) ||
+        (gradeDecision === "RETURN" && !gradeNotes)
+      ) {
+        return NextResponse.json(
+          { error: "Review notes are required for every document marked for return." },
+          { status: 400 },
+        );
+      }
+      if (
+        existing.status !== "PENDING" ||
+        existing.coeStatus === "RETURNED_FOR_EDIT" ||
+        existing.gradesStatus === "RETURNED_FOR_EDIT"
+      ) {
+        return NextResponse.json(
+          { error: "This package is no longer available for a staged review. Refresh the submission and try again." },
+          { status: 409 },
+        );
+      }
+      if (!existing.coeFileUrl || !existing.gradeFileUrl) {
+        return NextResponse.json({ error: "Both documents must be uploaded before package review." }, { status: 409 });
+      }
+
+      const reviewedAt = new Date();
+      const coeStatus = coeDecision === "RETURN"
+        ? "RETURNED_FOR_EDIT"
+        : coeDecision === "APPROVED"
+          ? "APPROVED"
+          : existing.coeStatus;
+      const gradesStatus = gradeDecision === "RETURN"
+        ? "RETURNED_FOR_EDIT"
+        : gradeDecision === "APPROVED"
+          ? "APPROVED"
+          : existing.gradesStatus;
+      const flaggedFields = new Set(
+        Array.isArray(existing.flaggedFields) ? existing.flaggedFields : [],
+      );
+      for (const [decision, field] of [
+        [coeDecision, "COE"],
+        [gradeDecision, "GRADE_REPORT"],
+      ] as const) {
+        if (decision === "RETURN") flaggedFields.add(field);
+        if (decision === "APPROVED") flaggedFields.delete(field);
+      }
+      if (!hasReturn && flaggedFields.size > 0) {
+        return NextResponse.json(
+          { error: "Clear all document correction flags before approving the package." },
+          { status: 409 },
+        );
+      }
+
+      const coeReviewNotes = coeDecision === "RETURN"
+        ? coeNotes
+        : coeDecision === "APPROVED"
+          ? coeNotes || existing.coeReviewNotes
+          : existing.coeReviewNotes;
+      const gradesReviewNotes = gradeDecision === "RETURN"
+        ? gradeNotes
+        : gradeDecision === "APPROVED"
+          ? gradeNotes || existing.gradesReviewNotes
+          : existing.gradesReviewNotes;
+      const returnSummary = getReturnedDocumentsSummary({
+        coeStatus,
+        gradesStatus,
+        coeNotes: coeReviewNotes,
+        gradeNotes: gradesReviewNotes,
+        fallbackNotes: existing.reviewNotes,
+      });
+      const nextStatus = hasReturn ? "RETURNED_FOR_EDIT" : "AWAITING_PHYSICAL_CTC";
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const current = await tx.submission.findUnique({
+          where: { id },
+          select: { grantee: { select: { status: true } } },
+        });
+        if (current?.grantee.status === "GRADUATED") throw new Error("GRADUATED_SUBMISSION_ARCHIVED");
+
+        const transition = await tx.submission.updateMany({
+          where: {
+            id,
+            status: existing.status,
+            coeStatus: existing.coeStatus,
+            gradesStatus: existing.gradesStatus,
+            coeReviewNotes: existing.coeReviewNotes,
+            gradesReviewNotes: existing.gradesReviewNotes,
+            flaggedFields: { equals: existing.flaggedFields },
+          },
+          data: {
+            status: nextStatus,
+            coeStatus,
+            gradesStatus,
+            coeReviewNotes,
+            gradesReviewNotes,
+            reviewNotes: hasReturn ? returnSummary.reviewerNotes : null,
+            flaggedFields: Array.from(flaggedFields),
+            ...(coeDecision === "APPROVED" ? { coeApprovedAt: reviewedAt } : {}),
+            ...(coeDecision === "RETURN" ? { coeApprovedAt: null } : {}),
+            ...(gradeDecision === "APPROVED" ? { gradesApprovedAt: reviewedAt } : {}),
+            ...(gradeDecision === "RETURN" ? { gradesApprovedAt: null } : {}),
+            ...(gradeDecision === "APPROVED" ? { requiresStrictManualReview: false } : {}),
+            reviewedAt,
+            reviewedById: appUser.id,
+            ...(approvesPackage
+              ? { physicalVerifiedBy: null, physicalVerifiedAt: null }
+              : {}),
+          },
+        });
+        if (transition.count !== 1) throw new Error("SUBMISSION_REVIEW_STATE_CHANGED");
+        const saved = await tx.submission.findUniqueOrThrow({ where: { id } });
+
+        if (hasReturn && existing.grantee?.user.id) {
+          await writeGranteeSubmissionNotification(tx.notification, {
+            stage: "returned",
+            submissionId: id,
+            userId: existing.grantee.user.id,
+            semester: existing.semester,
+            documentLabel: returnSummary.documentLabel,
+            reviewerNotes: returnSummary.reviewerNotes,
+            createdAt: reviewedAt,
+          });
+        }
+
+        await writeAuditLog(tx, {
+          action: hasReturn ? "FLAG_SUBMISSION_FOR_CORRECTION" : "DOCUMENT_REVIEWED",
+          actorId: appUser.id,
+          targetTable: "submissions",
+          targetId: id,
+          beforeData: {
+            status: existing.status,
+            coeStatus: existing.coeStatus,
+            gradesStatus: existing.gradesStatus,
+            coeReviewNotes: existing.coeReviewNotes,
+            gradesReviewNotes: existing.gradesReviewNotes,
+            flaggedFields: existing.flaggedFields,
+          },
+          afterData: {
+            status: saved.status,
+            coeStatus: saved.coeStatus,
+            gradesStatus: saved.gradesStatus,
+            coeReviewNotes: saved.coeReviewNotes,
+            gradesReviewNotes: saved.gradesReviewNotes,
+            flaggedFields: saved.flaggedFields,
+          },
+          metadata: {
+            reviewResult: hasReturn ? "RETURN_FOR_UPDATE" : "VERIFY_DIGITAL",
+            documentDecisions: { coe: coeDecision, grade: gradeDecision },
+            targetId: id,
+          },
+          meta: {
+            reviewResult: hasReturn ? "RETURN_FOR_UPDATE" : "VERIFY_DIGITAL",
+            documentDecisions: { coe: coeDecision, grade: gradeDecision },
+            targetId: id,
+          },
+        });
+        return saved;
+      });
+
+      await refreshActiveGranteesView();
+      const notificationErrors = hasReturn
+        ? await sendGranteeSubmissionReviewEmail({
+            stage: "returned",
+            submissionId: id,
+            granteeFullName: existing.grantee.user.fullName,
+            email: existing.grantee.user.email,
+            semester: existing.semester,
+            documentLabel: returnSummary.documentLabel,
+            reviewerNotes: returnSummary.reviewerNotes,
+          })
+        : await notifyGranteePhysicalCtcStatus({
+            stage: "requested",
+            submissionId: id,
+            userId: existing.grantee.user.id,
+            granteeFullName: existing.grantee.user.fullName,
+            email: existing.grantee.user.email,
+            semester: existing.semester,
+          });
+      if (notificationErrors.length > 0) {
+        console.error("Package review completed with notification errors:", notificationErrors);
+      }
+
+      let complianceSyncWarning: string | undefined;
+      try {
+        await syncSkeapComplianceProbation({
+          semester: existing.semester,
+          userId: existing.grantee.userId,
+          allowEarlyProbation: hasReturn,
+        });
+      } catch (error) {
+        console.error("Package review saved, but compliance probation could not be synchronized:", error);
+        complianceSyncWarning =
+          "The package review was saved, but compliance probation could not be updated. It will be retried on the next dashboard or compliance-list load.";
+      }
+
+      return NextResponse.json({
+        success: true,
+        submission: updated,
+        ...(complianceSyncWarning ? { warning: complianceSyncWarning } : {}),
+      });
+    }
+
     if (existing.status === "AWAITING_PHYSICAL_CTC" && action === "APPROVE") {
       return NextResponse.json(
         { error: "This submission is awaiting physical Original / CTC verification." },
@@ -632,13 +909,12 @@ export async function POST(
     const existingDocumentStatus =
       documentType === "coe" ? existing.coeStatus : existing.gradesStatus;
     if (
-      action === "RETURN_FOR_UPDATE" &&
-      (existing.status === "RETURNED_FOR_EDIT" ||
-        existingDocumentStatus === "RETURNED_FOR_EDIT")
+      (action === "RETURN_FOR_UPDATE" || action === "APPROVE") &&
+      existingDocumentStatus === "RETURNED_FOR_EDIT"
     ) {
       return NextResponse.json(
         { error: "This document has already been returned and is awaiting grantee re-upload." },
-        { status: 400 }
+        { status: 409 }
       );
     }
     if (existingDocumentStatus === "APPROVED" && action !== "RETURN_FOR_UPDATE") {
@@ -654,27 +930,32 @@ export async function POST(
     let coeStatus = existing.coeStatus;
     let gradesStatus = existing.gradesStatus;
     const reviewedAt = new Date();
-    const newReviewNotes = action === "RETURN_FOR_UPDATE" ? reviewNotes : null;
+    let coeReviewNotes = existing.coeReviewNotes;
+    let gradesReviewNotes = existing.gradesReviewNotes;
 
     if (documentType === "coe") {
       if (action === "APPROVE") {
         flaggedFields = flaggedFields.filter((field) => field !== "COE");
         coeStatus = "APPROVED";
+        coeReviewNotes = null;
       } else {
         if (!flaggedFields.includes("COE")) {
           flaggedFields = [...flaggedFields, "COE"];
         }
         coeStatus = "RETURNED_FOR_EDIT";
+        coeReviewNotes = trimmedNotes;
       }
     } else if (documentType === "grades") {
       if (action === "APPROVE") {
         flaggedFields = flaggedFields.filter((field) => field !== "GRADE_REPORT");
         gradesStatus = "APPROVED";
+        gradesReviewNotes = null;
       } else {
         if (!flaggedFields.includes("GRADE_REPORT")) {
           flaggedFields = [...flaggedFields, "GRADE_REPORT"];
         }
         gradesStatus = "RETURNED_FOR_EDIT";
+        gradesReviewNotes = trimmedNotes;
       }
     }
 
@@ -682,11 +963,23 @@ export async function POST(
       coeStatus === "RETURNED_FOR_EDIT" || gradesStatus === "RETURNED_FOR_EDIT"
         ? "RETURNED_FOR_EDIT"
         : "PENDING";
+    const returnSummary = getReturnedDocumentsSummary({
+      coeStatus,
+      gradesStatus,
+      coeNotes: coeReviewNotes,
+      gradeNotes: gradesReviewNotes,
+      fallbackNotes: existing.reviewNotes,
+    });
+    const newReviewNotes = newStatus === "RETURNED_FOR_EDIT"
+      ? returnSummary.reviewerNotes
+      : null;
 
     const updateData: Prisma.SubmissionUpdateInput = {
       status: newStatus,
       coeStatus,
       gradesStatus,
+      coeReviewNotes,
+      gradesReviewNotes,
       ...(documentType === "coe" ? { coeApprovedAt: action === "APPROVE" ? reviewedAt : null } : {}),
       ...(documentType === "grades" ? { gradesApprovedAt: action === "APPROVE" ? reviewedAt : null } : {}),
       ...(documentType === "grades" && action === "APPROVE"
@@ -711,6 +1004,8 @@ export async function POST(
           status: existing.status,
           coeStatus: existing.coeStatus,
           gradesStatus: existing.gradesStatus,
+          coeReviewNotes: existing.coeReviewNotes,
+          gradesReviewNotes: existing.gradesReviewNotes,
           flaggedFields: { equals: existing.flaggedFields },
         },
         data: updateData,
@@ -723,8 +1018,8 @@ export async function POST(
           submissionId: id,
           userId: existing.grantee.user.id,
           semester: existing.semester,
-          documentLabel: documentType === "coe" ? "Certificate of Enrollment" : "Grade Report",
-          reviewerNotes: trimmedNotes,
+          documentLabel: returnSummary.documentLabel,
+          reviewerNotes: returnSummary.reviewerNotes,
           createdAt: reviewedAt,
         });
       }
@@ -746,11 +1041,15 @@ export async function POST(
         beforeData: {
           status: existing.status,
           flaggedFields: existing.flaggedFields ?? [],
+          coeReviewNotes: existing.coeReviewNotes,
+          gradesReviewNotes: existing.gradesReviewNotes,
           reviewNotes: existing.reviewNotes ?? null,
         },
         afterData: {
           status: saved.status,
           flaggedFields,
+          coeReviewNotes: saved.coeReviewNotes,
+          gradesReviewNotes: saved.gradesReviewNotes,
           reviewNotes: saved.reviewNotes ?? null,
         },
         metadata: {
@@ -758,14 +1057,14 @@ export async function POST(
           manualOverride,
           systemFlagged: manualOverride,
           reviewResult: action,
-          reason: action === "RETURN_FOR_UPDATE" ? reviewNotes : undefined,
+          reason: action === "RETURN_FOR_UPDATE" ? returnSummary.reviewerNotes : undefined,
           target: existing.grantee ? `Submission ${id}` : `Submission ${id}`,
           targetId: id,
           targetEmail: undefined,
         },
         meta: {
           documentType,
-          reason: action === "RETURN_FOR_UPDATE" ? reviewNotes : undefined,
+          reason: action === "RETURN_FOR_UPDATE" ? returnSummary.reviewerNotes : undefined,
           target: `Submission ${id}`,
           targetId: id,
         },
@@ -783,15 +1082,34 @@ export async function POST(
         granteeFullName: existing.grantee.user.fullName,
         email: existing.grantee.user.email,
         semester: existing.semester,
-        documentLabel: documentType === "coe" ? "Certificate of Enrollment" : "Grade Report",
-        reviewerNotes: trimmedNotes,
+        documentLabel: returnSummary.documentLabel,
+        reviewerNotes: returnSummary.reviewerNotes,
       });
       if (notificationErrors.length > 0) {
         console.error("Document returned for edits with notification errors:", notificationErrors);
       }
     }
 
-    return NextResponse.json({ success: true, submission: updated });
+    let complianceSyncWarning: string | undefined;
+    if (existing.grantee && (action === "RETURN_FOR_UPDATE" || action === "APPROVE")) {
+      try {
+        await syncSkeapComplianceProbation({
+          semester: existing.semester,
+          userId: existing.grantee.userId,
+          allowEarlyProbation: action === "RETURN_FOR_UPDATE",
+        });
+      } catch (error) {
+        console.error("Submission review saved, but compliance probation could not be synchronized:", error);
+        complianceSyncWarning =
+          "The submission was saved, but compliance probation could not be updated. It will be retried on the next dashboard or compliance-list load.";
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      submission: updated,
+      ...(complianceSyncWarning ? { warning: complianceSyncWarning } : {}),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to review submission";
     if (message === "ACTIVE_GRANTEE_VIEW_REFRESH_FAILED") {

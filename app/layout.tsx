@@ -10,6 +10,7 @@ import {
 import { ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { reconcileApprovedSkeapGrantee } from "@/lib/reconcile-approved-skeap-grantee";
+import { getAvatarUrl } from "@/lib/avatar-url";
 
 export const metadata: Metadata = {
   title: "SKonnect — SK Barangay Pico Youth Services",
@@ -122,25 +123,12 @@ async function getInitialAuthUser() {
         }),
   ]);
   const avatarSource = avatarPath || latestKkPhoto?.photoFileUrl || undefined;
-  let avatarUrl = avatarSource;
-
-  if (
-    avatarSource &&
-    !avatarSource.startsWith("/api/private-documents/") &&
-    !avatarSource.startsWith("http://") &&
-    !avatarSource.startsWith("https://")
-  ) {
-    const signed = await supabase.storage
-      .from("avatars")
-      .createSignedUrl(avatarSource, 60 * 60 * 24 * 7);
-    avatarUrl = signed.data?.signedUrl || avatarSource;
-  }
 
   return {
     id: profile.id,
     fullName: profile.fullName,
     email: profile.email,
-    avatarUrl,
+    avatarUrl: getAvatarUrl(avatarSource),
     role: isApprovedGrantee ? "GRANTEE" : profile.role,
     kkStatus: profile.kkStatus,
     skeapStatus: grantee?.status ?? null,

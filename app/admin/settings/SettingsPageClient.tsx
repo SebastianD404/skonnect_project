@@ -16,6 +16,7 @@ type SettingsResponse = {
   fullName?: string;
   email?: string;
   waitlistOfferDays?: number;
+  granteeComplianceProbationDays?: number;
   activeSkeapEducationLevels?: SkeapEducationLevelCode[];
   settings?: { inquiryAlerts?: boolean; submissionAlerts?: boolean };
   reminderSettings?: { skeapReminderOffsets?: string };
@@ -31,6 +32,7 @@ const DEFAULT_STATE = {
   submissionAlerts: true,
   skeapReminderOffsets: "7, 3, 1",
   waitlistOfferDays: "7",
+  granteeComplianceProbationDays: "30",
 };
 
 const INPUT_CLASSES =
@@ -134,6 +136,9 @@ export default function SettingsPageClient({
           submissionAlerts: data.settings?.submissionAlerts ?? DEFAULT_STATE.submissionAlerts,
           skeapReminderOffsets: data.reminderSettings?.skeapReminderOffsets ?? DEFAULT_STATE.skeapReminderOffsets,
           waitlistOfferDays: String(data.waitlistOfferDays ?? DEFAULT_STATE.waitlistOfferDays),
+          granteeComplianceProbationDays: String(
+            data.granteeComplianceProbationDays ?? DEFAULT_STATE.granteeComplianceProbationDays,
+          ),
         };
         setFormState(loadedState);
         setSavedState(loadedState);
@@ -355,6 +360,16 @@ export default function SettingsPageClient({
       return;
     }
 
+    const complianceProbationDays = Number(formState.granteeComplianceProbationDays);
+    if (
+      !Number.isInteger(complianceProbationDays) ||
+      complianceProbationDays < 1 ||
+      complianceProbationDays > 365
+    ) {
+      setErrorMessage("Grantee compliance probation window must be a whole number between 1 and 365 days.");
+      return;
+    }
+
     setSaving(true);
     try {
       const response = await fetch("/api/admin-settings", {
@@ -384,6 +399,9 @@ export default function SettingsPageClient({
       const nextState = {
         ...formState,
         waitlistOfferDays: String(data.waitlistOfferDays ?? formState.waitlistOfferDays),
+        granteeComplianceProbationDays: String(
+          data.granteeComplianceProbationDays ?? formState.granteeComplianceProbationDays,
+        ),
         newPassword: "",
         confirmPassword: "",
       };
@@ -616,7 +634,7 @@ export default function SettingsPageClient({
             <div>
               <h2 className="text-sm font-bold text-slate-900">Reminder settings</h2>
               <p className="mt-1 text-sm leading-6 text-slate-500">
-                Configure automated deadline reminders for active term requirement submissions and the default turnaround window for physical document cross-matching.
+                Configure active-term reminders, physical document cross-matching, and the compliance probation period before scholarship removal.
               </p>
             </div>
             <div className="grid grid-cols-1 gap-5 md:col-span-2">
@@ -648,6 +666,23 @@ export default function SettingsPageClient({
                 />
                 <span className="text-xs font-normal text-slate-500">
                   Number of days given to pre-qualified or waitlisted applicants to present original / CTC documents at Barangay Pico Hall (closes at 5:00 PM Philippine time; default: 7 days).
+                </span>
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs font-bold text-slate-700">
+                Grantee compliance probation window
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  step={1}
+                  required
+                  value={formState.granteeComplianceProbationDays}
+                  onChange={(event) => handleChange("granteeComplianceProbationDays", event.target.value)}
+                  disabled={loading}
+                  className={`${INPUT_CLASSES} disabled:opacity-60`}
+                />
+                <span className="text-xs font-normal text-slate-500">
+                  Number of days given to non-compliant grantees to submit missing requirements before removal from the SKEAP scholarship program (default: 30 days).
                 </span>
               </label>
             </div>

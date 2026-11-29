@@ -15,6 +15,7 @@ import {
   Loader2,
   MapPin,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Undo2,
@@ -39,6 +40,8 @@ interface SubmissionRow {
   coeStatus: SubmissionStatus;
   gradesStatus: SubmissionStatus;
   reviewNotes: string | null;
+  coeReviewNotes: string | null;
+  gradesReviewNotes: string | null;
   flaggedFields?: string[];
   resubmittedFields?: string[];
   submittedAt: string;
@@ -51,7 +54,8 @@ interface SubmissionRow {
 }
 
 type TabType = "pending" | "returned" | "resubmitted" | "physical" | "cleared";
-type DocumentReview = { status: "PENDING" | "APPROVED" | "RETURN_FOR_UPDATE"; notes: string };
+type DocumentDecision = "APPROVED" | "RETURN" | null;
+type DocumentReview = { decision: DocumentDecision; notes: string };
 type ReviewDraft = { coe: DocumentReview; grades: DocumentReview };
 
 interface SubmissionsResponse {
@@ -84,9 +88,22 @@ interface ActionConfirmation {
 }
 
 const EMPTY_REVIEW_DRAFT: ReviewDraft = {
-  coe: { status: "PENDING", notes: "" },
-  grades: { status: "PENDING", notes: "" },
+  coe: { decision: null, notes: "" },
+  grades: { decision: null, notes: "" },
 };
+
+function getInitialReviewDraft(submission: SubmissionRow): ReviewDraft {
+  return {
+    coe: {
+      decision: submission.coeStatus === "APPROVED" ? "APPROVED" : null,
+      notes: submission.coeReviewNotes ?? "",
+    },
+    grades: {
+      decision: submission.gradesStatus === "APPROVED" ? "APPROVED" : null,
+      notes: submission.gradesReviewNotes ?? "",
+    },
+  };
+}
 const EMPTY_RESPONSE: SubmissionsResponse = {
   rows: [],
   counts: { pending: 0, returned: 0, resubmitted: 0, physical: 0, cleared: 0 },
@@ -114,7 +131,7 @@ const QUEUE_TITLES: Record<TabType, string> = {
 const EMPTY_QUEUE_COPY: Record<TabType, { title: string; description: string }> = {
   pending: {
     title: "No pending submissions",
-    description: "First-time packages awaiting digital review will appear here.",
+    description: "First-time packages awaiting manual document review will appear here.",
   },
   returned: {
     title: "No returned packages",
@@ -126,11 +143,11 @@ const EMPTY_QUEUE_COPY: Record<TabType, { title: string; description: string }> 
   },
   physical: {
     title: "No packages awaiting physical CTC",
-    description: "Digitally verified packages awaiting in-person verification will appear here.",
+    description: "Packages that passed manual review and are awaiting in-person verification will appear here.",
   },
   cleared: {
     title: "No fully cleared packages",
-    description: "Packages that passed digital screening and physical verification will appear here.",
+    description: "Packages that passed manual review and physical verification will appear here.",
   },
 };
 
@@ -173,6 +190,8 @@ interface DocumentCardProps {
   onApprove: () => void;
   onReturn: () => Promise<boolean>;
   pendingAction: string | null;
+  stagedDecision: DocumentDecision;
+  stageActions: boolean;
   documentReturned: boolean;
   awaitingReupload: boolean;
   canReview: boolean;
@@ -194,6 +213,8 @@ function DocumentCard({
   onApprove,
   onReturn,
   pendingAction,
+  stagedDecision,
+  stageActions,
   documentReturned,
   awaitingReupload,
   canReview,
@@ -285,8 +306,8 @@ function DocumentCard({
   }, [isPreviewOpen, storedFilePath, viewerUrl]);
 
   return (
-    <article className="review-card flex h-full flex-col">
-      <div className="review-card__header !h-auto min-h-9 items-start gap-2">
+    <article className="review-card h-auto flex flex-col rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="review-card__header mb-3.5 flex items-center justify-between gap-2">
         <div className="flex min-w-fit shrink-0 items-center gap-2">
           {documentKind === "grade" ? (
             <GraduationCap className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
@@ -311,7 +332,7 @@ function DocumentCard({
         ) : null}
       </div>
 
-      <div className="review-card__preview relative flex h-44 w-full flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+      <div className={`review-card__preview relative ${reviewLocked ? "mb-0" : "mb-4"} flex h-44 w-full shrink-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 p-3`}>
         {storedFilePath ? (
           inlinePreviewType === "image" && activeStorageUrl && !thumbnailError ? (
             <button
@@ -377,38 +398,37 @@ function DocumentCard({
         )}
       </div>
 
-      <div className="review-card__notes flex min-h-0 flex-1 flex-col">
+      <div className="review-card__notes flex flex-col gap-2">
         {reviewLocked ? (
-          <p className="review-card__actions text-xs font-semibold text-amber-800">
-            Digital pre-check complete; awaiting physical Original / CTC verification.
-          </p>
+          reviewNotesValue.trim() ? (
+            <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2 text-xs text-slate-600">
+              <span className="font-semibold text-slate-700">Reviewer note:</span>{" "}
+              {reviewNotesValue}
+            </div>
+          ) : null
         ) : approved ? (
           reviewNotesValue.trim() ? (
             <>
-              <label className="mt-4 mb-2 block text-sm font-semibold text-slate-800">{notesLabel}</label>
-              <p className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+              <label className="text-sm font-semibold text-slate-900">{notesLabel}</label>
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
                 {reviewNotesValue}
               </p>
             </>
           ) : null
         ) : (
           <>
-            <label className="mt-4 mb-2 block text-sm font-semibold text-slate-800">{notesLabel}</label>
-            <div className="flex flex-1 flex-col">
-              <textarea
-                rows={5}
-                placeholder="Add feedback for the grantee..."
-                value={reviewNotesValue}
-                disabled={disabled || pendingAction !== null}
-                readOnly={awaitingReupload}
-                onChange={(event) => onNotesChange(event.target.value)}
-                className={`flex-1 w-full min-h-[140px] resize-none placeholder:text-slate-400 ${
-                  awaitingReupload
-                    ? "cursor-default bg-slate-50/70 text-slate-600"
-                    : "text-slate-900"
-                }`}
-              />
-            </div>
+            <label className="text-sm font-semibold text-slate-900">{notesLabel}</label>
+            <textarea
+              rows={3}
+              placeholder="Add feedback for the grantee..."
+              value={reviewNotesValue}
+              disabled={disabled || pendingAction !== null}
+              readOnly={awaitingReupload}
+              onChange={(event) => onNotesChange(event.target.value)}
+              className={`w-full min-h-[104px] resize-y rounded-xl border border-slate-200 p-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0D4F6B] focus:outline-none ${
+                awaitingReupload ? "cursor-default bg-slate-50/70" : "bg-white"
+              }`}
+            />
           </>
         )}
       </div>
@@ -424,12 +444,31 @@ function DocumentCard({
             Awaiting Grantee Re-upload
           </button>
         </div>
+      ) : reviewLocked ? (
+        <div className="mt-3.5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-400">Digital file cleared</span>
+          <button
+            type="button"
+            onClick={onReturn}
+            disabled={!canReview || disabled || pendingAction !== null}
+            aria-pressed={stageActions ? stagedDecision === "RETURN" : undefined}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isReturning ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            {isReturning ? "Returning..." : "Return for Edits"}
+          </button>
+        </div>
       ) : approved ? (
         <div className="review-card__actions review-card__actions--single">
           <button
             type="button"
             onClick={onReturn}
             disabled={!canReview || disabled || pendingAction !== null}
+            aria-pressed={stageActions ? stagedDecision === "RETURN" : undefined}
             className="review-button review-button--return inline-flex items-center justify-center gap-2 whitespace-nowrap"
           >
             {isReturning ? (
@@ -446,60 +485,26 @@ function DocumentCard({
           </button>
         </div>
       ) : documentKind === "grade" ? (
-        <div className="review-card__actions">
+        <div className="mt-auto grid flex-none grid-cols-2 gap-2.5 pt-3.5">
           <button
             type="button"
-            onClick={onReturn}
+            onClick={() => void onReturn()}
             disabled={!canReview || disabled || pendingAction !== null}
-            className="review-button review-button--return inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            aria-pressed={stageActions ? stagedDecision === "RETURN" : undefined}
+            className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              stageActions && stagedDecision === "RETURN"
+                ? "border-amber-300 bg-amber-50 text-amber-800 font-semibold"
+                : "border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+            }`}
           >
             {isReturning ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 <span>Returning...</span>
               </>
             ) : (
               <>
-                <Undo2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                Return
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onApprove}
-            disabled={!canReview || disabled || pendingAction !== null}
-            className="review-button review-button--approve inline-flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            {isApproving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                <span>Approving...</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Approve Grades
-              </>
-            )}
-          </button>
-        </div>
-      ) : (
-        <div className="review-card__actions">
-          <button
-            type="button"
-            onClick={onReturn}
-            disabled={!canReview || disabled || pendingAction !== null}
-            className="review-button review-button--return inline-flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            {isReturning ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
-                <span>Returning...</span>
-              </>
-            ) : (
-              <>
-                <Undo2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Return</span>
               </>
             )}
@@ -508,17 +513,71 @@ function DocumentCard({
             type="button"
             onClick={onApprove}
             disabled={!canReview || disabled || pendingAction !== null}
-            className="review-button review-button--approve inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            aria-pressed={stageActions ? stagedDecision === "APPROVED" : undefined}
+            className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              stageActions && stagedDecision === "APPROVED"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-semibold"
+                : "border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+            }`}
           >
             {isApproving ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 <span>Approving...</span>
               </>
             ) : (
               <>
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{approved ? "Approved" : "Approve"}</span>
+                {stageActions && stagedDecision === "APPROVED" ? "Approved" : "Approve"}
+              </>
+            )}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-auto grid flex-none grid-cols-2 gap-2.5 pt-3.5">
+          <button
+            type="button"
+            onClick={() => void onReturn()}
+            disabled={!canReview || disabled || pendingAction !== null}
+            aria-pressed={stageActions ? stagedDecision === "RETURN" : undefined}
+            className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              stageActions && stagedDecision === "RETURN"
+                ? "border-amber-300 bg-amber-50 text-amber-800 font-semibold"
+                : "border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            {isReturning ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Returning...</span>
+              </>
+            ) : (
+              <>
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Return</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onApprove}
+            disabled={!canReview || disabled || pendingAction !== null}
+            aria-pressed={stageActions ? stagedDecision === "APPROVED" : undefined}
+            className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              stageActions && stagedDecision === "APPROVED"
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-semibold"
+                : "border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+            }`}
+          >
+            {isApproving ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Approving...</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{stageActions && stagedDecision === "APPROVED" ? "Approved" : "Approve"}</span>
               </>
             )}
           </button>
@@ -611,8 +670,8 @@ function DocumentCard({
                       className="max-h-[75vh] max-w-full object-contain transition-transform"
                       style={{ transform: `scale(${imageZoom})` }}
                     />
+                    </div>
                   </div>
-                </div>
               ) : previewType === null ? (
                 <div className="flex h-[40vh] items-center justify-center gap-2 text-sm text-slate-500">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -804,10 +863,17 @@ export default function SubmissionReviewTable() {
 
   const selectedSubmission =
     responseData.rows.find((submission) => submission.id === selectedSubmissionId) ?? null;
-  const submissionAwaitingReupload = selectedSubmission?.status === "RETURNED_FOR_EDIT";
   const coeReturned = selectedSubmission?.coeStatus === "RETURNED_FOR_EDIT";
   const gradeReportReturned = selectedSubmission?.gradesStatus === "RETURNED_FOR_EDIT";
-  const canReviewDocuments = selectedSubmission?.status === "PENDING";
+  const isStagingReview =
+    selectedSubmission?.status === "PENDING" && !coeReturned && !gradeReportReturned;
+  const canReviewDocuments =
+    selectedSubmission?.status === "PENDING" ||
+    selectedSubmission?.status === "RETURNED_FOR_EDIT";
+  const canReviewCoe =
+    canReviewDocuments && !coeReturned && Boolean(selectedSubmission?.coeFileUrl);
+  const canReviewGrade =
+    canReviewDocuments && !gradeReportReturned && Boolean(selectedSubmission?.gradeFileUrl);
   const canShowPrimaryRevoke =
     selectedSubmission !== null &&
     selectedSubmission.status !== "APPROVED" &&
@@ -824,8 +890,20 @@ export default function SubmissionReviewTable() {
     selectedSubmission.gradesStatus === "APPROVED" &&
     (selectedSubmission.flaggedFields?.length ?? 0) === 0;
   const draft = selectedSubmission
-    ? reviewDrafts[selectedSubmission.id] ?? EMPTY_REVIEW_DRAFT
+    ? reviewDrafts[selectedSubmission.id] ?? getInitialReviewDraft(selectedSubmission)
     : EMPTY_REVIEW_DRAFT;
+  const hasStagedDecision = Boolean(draft.coe.decision || draft.grades.decision);
+  const stagedReturnCount = [draft.coe, draft.grades].filter(
+    ({ decision }) => decision === "RETURN",
+  ).length;
+  const stagedApprovalCount = [draft.coe, draft.grades].filter(
+    ({ decision }) => decision === "APPROVED",
+  ).length;
+  const stagedReturnNotesMissing =
+    (draft.coe.decision === "RETURN" && !draft.coe.notes.trim()) ||
+    (draft.grades.decision === "RETURN" && !draft.grades.notes.trim());
+  const packageFullyApproved =
+    draft.coe.decision === "APPROVED" && draft.grades.decision === "APPROVED";
   const isSaving = selectedSubmission !== null && savingSubmissionId === selectedSubmission.id;
   const activeTabRecordLabel = {
     pending: "pending review",
@@ -855,10 +933,36 @@ export default function SubmissionReviewTable() {
     setReviewDrafts((current) => ({
       ...current,
       [submissionId]: {
-        ...(current[submissionId] ?? EMPTY_REVIEW_DRAFT),
+        ...(current[submissionId] ?? (
+          selectedSubmission?.id === submissionId
+            ? getInitialReviewDraft(selectedSubmission)
+            : EMPTY_REVIEW_DRAFT
+        )),
         ...updates,
       },
     }));
+  }
+
+  function toggleStagedDecision(
+    submission: SubmissionRow,
+    documentType: "coe" | "grades",
+    decision: Exclude<DocumentDecision, null>,
+  ) {
+    setValidationError(null);
+    setReviewDrafts((current) => {
+      const currentDraft = current[submission.id] ?? getInitialReviewDraft(submission);
+      const documentDraft = currentDraft[documentType];
+      return {
+        ...current,
+        [submission.id]: {
+          ...currentDraft,
+          [documentType]: {
+            ...documentDraft,
+            decision: documentDraft.decision === decision ? null : decision,
+          },
+        },
+      };
+    });
   }
 
   function removeGranteeFromQueue(granteeId: string) {
@@ -937,7 +1041,19 @@ export default function SubmissionReviewTable() {
     setActionSuccess(null);
     try {
       await postDocumentReview(submission, docType, action, reviewNotes.trim());
-      updateDraft(submission.id, { [docType]: { status: "PENDING", notes: "" } });
+      setReviewDrafts((current) => {
+        const currentDraft = current[submission.id] ?? {
+          coe: { decision: null, notes: submission.coeReviewNotes ?? "" },
+          grades: { decision: null, notes: submission.gradesReviewNotes ?? "" },
+        };
+        return {
+          ...current,
+          [submission.id]: {
+            ...currentDraft,
+            [docType]: { decision: null, notes: "" },
+          },
+        };
+      });
       if (action === "RETURN_FOR_UPDATE") {
         changeTab("returned");
         await refreshSubmissionState("returned", 1);
@@ -952,6 +1068,71 @@ export default function SubmissionReviewTable() {
       return true;
     } catch (error) {
       handleActionError(error, "Unable to process review action.", submission.grantee.id);
+      return false;
+    } finally {
+      setSavingSubmissionId(null);
+      setPendingAction(null);
+      setIsLoading(false);
+    }
+  }
+
+  async function commitStagedPackageReview(submission: SubmissionRow): Promise<boolean> {
+    const staged = reviewDrafts[submission.id] ?? getInitialReviewDraft(submission);
+    const hasReturn = staged.coe.decision === "RETURN" || staged.grades.decision === "RETURN";
+    const approvesPackage =
+      staged.coe.decision === "APPROVED" && staged.grades.decision === "APPROVED";
+
+    if (
+      (staged.coe.decision === "RETURN" && !staged.coe.notes.trim()) ||
+      (staged.grades.decision === "RETURN" && !staged.grades.notes.trim())
+    ) {
+      setValidationError("Add review notes to every document marked for return.");
+      return false;
+    }
+    if (!hasReturn && !approvesPackage) {
+      setValidationError("Mark both documents approved, or mark at least one document for return.");
+      return false;
+    }
+
+    setSavingSubmissionId(submission.id);
+    setPendingAction("PACKAGE_REVIEW");
+    setActionError(null);
+    setValidationError(null);
+    setActionSuccess(null);
+    try {
+      const response = await fetch(`/api/admin/submissions/${submission.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "COMMIT_PACKAGE_REVIEW",
+          coeDecision: staged.coe.decision,
+          coeNotes: staged.coe.notes.trim(),
+          gradeDecision: staged.grades.decision,
+          gradeNotes: staged.grades.notes.trim(),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || "Unable to submit the package review.");
+      }
+
+      setReviewDrafts((current) => {
+        const next = { ...current };
+        delete next[submission.id];
+        return next;
+      });
+      if (hasReturn) {
+        changeTab("returned", submission.id);
+        await refreshSubmissionState("returned", 1);
+        setActionSuccess("Return notice sent with the reviewed document notes.");
+      } else {
+        changeTab("physical", submission.id);
+        await refreshSubmissionState("physical", 1);
+        setActionSuccess("Package approved for physical CTC verification.");
+      }
+      return true;
+    } catch (error) {
+      handleActionError(error, "Unable to submit the package review.", submission.grantee.id);
       return false;
     } finally {
       setSavingSubmissionId(null);
@@ -1098,7 +1279,7 @@ export default function SubmissionReviewTable() {
     setActionSuccess(null);
     try {
       await postSubmissionAction(selectedSubmission, "VERIFY_DIGITAL", reviewNotes);
-      setActionSuccess("Digital pre-check complete. The grantee has been asked to submit the Original / CTC.");
+      setActionSuccess("Manual review complete. The grantee has been asked to submit the Original / CTC.");
       changeTab("physical", selectedSubmission.id);
       return true;
     } catch (error) {
@@ -1382,7 +1563,7 @@ export default function SubmissionReviewTable() {
             </div>
           </aside>
 
-          <section className={`${isMobileReviewOpen ? "flex" : "hidden lg:flex"} min-h-[320px] flex-col justify-between overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm lg:col-span-8 lg:h-full lg:min-h-0`}>
+          <section className={`${isMobileReviewOpen ? "flex" : "hidden lg:flex"} min-h-[320px] flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm lg:col-span-8 lg:h-full lg:min-h-0`}>
             {!selectedSubmission ? (
               <div className="flex h-full min-h-[320px] flex-col items-center justify-center px-6 py-16 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
@@ -1439,25 +1620,7 @@ export default function SubmissionReviewTable() {
                             {isSaving ? "Confirming..." : "Confirm Physical CTC"}
                           </button>
                         </>
-                      ) : (
-                        <>
-                          {selectedSubmission.status === "PENDING" ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setScreenRemarks("");
-                                setIsScreenConfirmOpen(true);
-                              }}
-                              disabled={isSaving || isSubmittingScreen || !canVerifyDigital}
-                              title={!canVerifyDigital ? "Approve both digital documents and clear all correction flags first." : undefined}
-                              className="inline-flex items-center gap-2 rounded-xl bg-[#0a1f33] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#122e48] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                              Verify Digital &amp; Request Original/CTC
-                            </button>
-                          ) : null}
-                        </>
-                      )}
+                      ) : null}
                       {canShowPrimaryRevoke ? (
                         <button
                           type="button"
@@ -1487,14 +1650,15 @@ export default function SubmissionReviewTable() {
                     <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs leading-relaxed text-amber-900">
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                       <p>
-                        <span className="font-bold">Digital screening complete.</span>{" "}
+                        <span className="font-bold">Manual document review complete.</span>{" "}
                         Physical Original / CTC verification is pending at the Barangay Hall.
                       </p>
                     </div>
                   ) : null}
                 </header>
 
-                <div className="review-grid min-h-0 flex-1 px-5 pb-5 pt-4 sm:px-7 sm:pb-7">
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <div className="grid grid-cols-1 items-stretch gap-5 px-5 pb-5 pt-4 sm:px-7 sm:pb-7 lg:grid-cols-2">
                   <DocumentCard
                     key={`${selectedSubmission.id}-coe`}
                     submissionId={selectedSubmission.id}
@@ -1503,42 +1667,57 @@ export default function SubmissionReviewTable() {
                     title="Certificate of Enrollment"
                     notesLabel="CoE Review Notes"
                     storedFilePath={selectedSubmission.coeFileUrl}
-                    badgeContent={(selectedSubmission.flaggedFields ?? []).includes("COE") ? (
-                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
-                        Needs correction
-                      </span>
-                    ) : selectedSubmission.resubmittedFields?.includes("COE") ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
-                        <Undo2 className="h-3 w-3" aria-hidden="true" />
-                        Resubmitted
-                      </span>
-                    ) : selectedSubmission.coeStatus === "APPROVED" || selectedSubmission.status === "APPROVED" ? (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
-                        Approved
-                      </span>
-                    ) : undefined}
-                    reviewNotesValue={coeReturned
-                      ? selectedSubmission.reviewNotes || ""
-                      : draft.coe.notes || selectedSubmission.reviewNotes || ""}
+                    badgeContent={
+                      selectedSubmission.coeStatus === "APPROVED" &&
+                      draft.coe.decision !== "RETURN" ? (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                          Approved
+                        </span>
+                      ) : (selectedSubmission.flaggedFields ?? []).includes("COE") ? (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
+                          Needs correction
+                        </span>
+                      ) : selectedSubmission.resubmittedFields?.includes("COE") ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
+                          <Undo2 className="h-3 w-3" aria-hidden="true" />
+                          Resubmitted
+                        </span>
+                      ) : undefined
+                    }
+                    reviewNotesValue={selectedSubmission.status === "AWAITING_PHYSICAL_CTC"
+                      ? selectedSubmission.coeReviewNotes ?? ""
+                      : coeReturned
+                        ? selectedSubmission.coeReviewNotes || ""
+                        : draft.coe.notes}
                     onNotesChange={(value) => updateDraft(selectedSubmission.id, {
                       coe: { ...draft.coe, notes: value },
                     })}
                     onApprove={() => {
-                      if (activeTab === "resubmitted") {
+                      if (isStagingReview) {
+                        toggleStagedDecision(selectedSubmission, "coe", "APPROVED");
+                      } else if (activeTab === "resubmitted") {
                         void requestDocumentReviewConfirmation(selectedSubmission, "coe", "APPROVE");
                       } else {
                         void submitDocumentReview(selectedSubmission, "coe", "APPROVE");
                       }
                     }}
-                    onReturn={() => activeTab === "resubmitted"
-                      ? requestDocumentReviewConfirmation(selectedSubmission, "coe", "RETURN_FOR_UPDATE")
-                      : returnDocumentForUpdate(selectedSubmission, "coe")}
+                    onReturn={() => {
+                      if (isStagingReview) {
+                        toggleStagedDecision(selectedSubmission, "coe", "RETURN");
+                        return Promise.resolve(true);
+                      }
+                      return activeTab === "resubmitted"
+                        ? requestDocumentReviewConfirmation(selectedSubmission, "coe", "RETURN_FOR_UPDATE")
+                        : returnDocumentForUpdate(selectedSubmission, "coe");
+                    }}
                     pendingAction={pendingAction}
+                    stagedDecision={draft.coe.decision}
+                    stageActions={isStagingReview}
                     documentReturned={coeReturned}
-                    awaitingReupload={submissionAwaitingReupload || coeReturned}
-                    canReview={canReviewDocuments}
+                    awaitingReupload={coeReturned}
+                    canReview={canReviewCoe}
                     disabled={isSaving}
-                    approved={selectedSubmission.coeStatus === "APPROVED" || selectedSubmission.status === "APPROVED"}
+                    approved={!isStagingReview && (selectedSubmission.coeStatus === "APPROVED" || selectedSubmission.status === "APPROVED")}
                     reviewLocked={selectedSubmission.status === "AWAITING_PHYSICAL_CTC"}
                   />
 
@@ -1568,39 +1747,112 @@ export default function SubmissionReviewTable() {
                             Possible Failing Grade
                           </span>
                         ) : null}
-                        {gradeReportApproved &&
-                        !selectedSubmission.gradeDiagnostics?.hasPossibleFailingGrade ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                          Approved
-                        </span>
+                        {selectedSubmission.gradesStatus === "APPROVED" &&
+                        draft.grades.decision !== "RETURN" ? (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                            Approved
+                          </span>
                         ) : null}
                       </>
                     ) : undefined}
-                    reviewNotesValue={gradeReportReturned
-                      ? selectedSubmission.reviewNotes || ""
-                      : draft.grades.notes || selectedSubmission.reviewNotes || ""}
+                    reviewNotesValue={selectedSubmission.status === "AWAITING_PHYSICAL_CTC"
+                      ? selectedSubmission.gradesReviewNotes ?? ""
+                      : gradeReportReturned
+                        ? selectedSubmission.gradesReviewNotes || ""
+                        : draft.grades.notes}
                     onNotesChange={(value) => updateDraft(selectedSubmission.id, {
                       grades: { ...draft.grades, notes: value },
                     })}
                     onApprove={() => {
-                      if (activeTab === "resubmitted") {
+                      if (isStagingReview) {
+                        toggleStagedDecision(selectedSubmission, "grades", "APPROVED");
+                      } else if (activeTab === "resubmitted") {
                         void requestDocumentReviewConfirmation(selectedSubmission, "grades", "APPROVE");
                       } else {
                         void submitDocumentReview(selectedSubmission, "grades", "APPROVE");
                       }
                     }}
-                    onReturn={() => activeTab === "resubmitted"
-                      ? requestDocumentReviewConfirmation(selectedSubmission, "grades", "RETURN_FOR_UPDATE")
-                      : returnDocumentForUpdate(selectedSubmission, "grades")}
+                    onReturn={() => {
+                      if (isStagingReview) {
+                        toggleStagedDecision(selectedSubmission, "grades", "RETURN");
+                        return Promise.resolve(true);
+                      }
+                      return activeTab === "resubmitted"
+                        ? requestDocumentReviewConfirmation(selectedSubmission, "grades", "RETURN_FOR_UPDATE")
+                        : returnDocumentForUpdate(selectedSubmission, "grades");
+                    }}
                     pendingAction={pendingAction}
+                    stagedDecision={draft.grades.decision}
+                    stageActions={isStagingReview}
                     documentReturned={gradeReportReturned}
-                    awaitingReupload={submissionAwaitingReupload || gradeReportReturned}
-                    canReview={canReviewDocuments}
+                    awaitingReupload={gradeReportReturned}
+                    canReview={canReviewGrade}
                     disabled={isSaving || !selectedSubmission.gradeFileUrl}
-                    approved={gradeReportApproved}
+                    approved={!isStagingReview && gradeReportApproved}
                     reviewLocked={selectedSubmission.status === "AWAITING_PHYSICAL_CTC"}
                   />
+
+                  {isStagingReview && hasStagedDecision ? (
+                    <footer className="col-span-full mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              stagedReturnCount > 0 ? "bg-amber-500" : "bg-emerald-500"
+                            }`}
+                          />
+                          <p className="text-sm font-medium text-slate-700">
+                            {stagedReturnCount > 0
+                              ? stagedApprovalCount > 0
+                                ? `${stagedApprovalCount} requirement${stagedApprovalCount === 1 ? "" : "s"} approved, ${stagedReturnCount} requirement${stagedReturnCount === 1 ? "" : "s"} marked for return`
+                                : `${stagedReturnCount} requirement${stagedReturnCount === 1 ? "" : "s"} marked for return`
+                              : packageFullyApproved
+                                ? "Both requirements approved"
+                                : `${stagedApprovalCount} requirement${stagedApprovalCount === 1 ? "" : "s"} marked approved`}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => updateDraft(selectedSubmission.id, {
+                              coe: { ...draft.coe, decision: null },
+                              grades: { ...draft.grades, decision: null },
+                            })}
+                            disabled={isSaving}
+                            className="cursor-pointer text-xs font-medium text-slate-400 transition-colors hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        {stagedReturnNotesMissing ? (
+                          <p className="mt-1 text-xs font-medium text-rose-700">
+                            Add review notes to every document marked for return.
+                          </p>
+                        ) : stagedReturnCount === 0 && !packageFullyApproved ? (
+                          <p className="mt-1 text-xs text-slate-600">
+                            Mark both documents approved or mark at least one for return.
+                          </p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void commitStagedPackageReview(selectedSubmission)}
+                        disabled={
+                          isSaving ||
+                          stagedReturnNotesMissing ||
+                          (stagedReturnCount === 0 && !packageFullyApproved)
+                        }
+                        className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#071D2D] px-5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-[#0D4F6B] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isSaving ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : null}
+                        {stagedReturnCount > 0
+                          ? "Send Return Notice"
+                          : "Approve for Physical CTC"}
+                      </button>
+                    </footer>
+                  ) : null}
+                  </div>
                 </div>
               </>
             )}
@@ -1621,8 +1873,8 @@ export default function SubmissionReviewTable() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-labelledby="digital-screen-confirmation-title"
-            aria-describedby="digital-screen-confirmation-description"
+            aria-labelledby="manual-review-confirmation-title"
+            aria-describedby="manual-review-confirmation-description"
             className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xl"
           >
             <header className="flex items-center gap-3">
@@ -1631,9 +1883,9 @@ export default function SubmissionReviewTable() {
               </span>
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Digital Screening Confirmation
+                  Manual Review Confirmation
                 </p>
-                <h2 id="digital-screen-confirmation-title" className="text-base font-semibold text-slate-900">
+                <h2 id="manual-review-confirmation-title" className="text-base font-semibold text-slate-900">
                   Move Submission to For Physical CTC?
                 </h2>
               </div>
@@ -1653,10 +1905,10 @@ export default function SubmissionReviewTable() {
             </div>
 
             <p
-              id="digital-screen-confirmation-description"
+              id="manual-review-confirmation-description"
               className="mt-3.5 rounded-xl border border-amber-200/75 bg-amber-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900"
             >
-              Confirming will mark these digital files as screened and automatically notify the grantee via email
+              Confirming will record the completed manual review and automatically notify the grantee via email
               and in-app alert to present physical Certified True Copies (CTCs) at Barangay Pico Hall.
             </p>
 

@@ -5,9 +5,13 @@ import GranteeWelcomeModal from "./GranteeWelcomeModal";
 
 type Props = {
   initialShouldShow: boolean;
+  complianceProbationDays: number;
 };
 
-export default function GranteeWelcomeGate({ initialShouldShow }: Props) {
+export default function GranteeWelcomeGate({
+  initialShouldShow,
+  complianceProbationDays,
+}: Props) {
   const [isOpen, setIsOpen] = useState(initialShouldShow);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -33,5 +37,12 @@ export default function GranteeWelcomeGate({ initialShouldShow }: Props) {
     }
   };
 
-  return <GranteeWelcomeModal isOpen={isOpen} isSaving={isSaving} onAcknowledge={handleAcknowledge} />;
+  return (
+    <GranteeWelcomeModal
+      isOpen={isOpen}
+      isSaving={isSaving}
+      complianceProbationDays={complianceProbationDays}
+      onAcknowledge={handleAcknowledge}
+    />
+  );
 }

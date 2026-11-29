@@ -934,8 +934,8 @@ async function restoreSnapshot(snapshot: BackupSnapshot, actorId: string) {
     (row) => {
       const id = requiredRecordId(row);
       const mapped = remapUserReferences(row, userIdMap, ["userId", "graduatedBy"]);
-      const fields = ["id", "userId", "status", "revocationReason", "revocationNotes", "isPermanentlyDisqualified", "identityFingerprint", "revocationNotificationStatus", "revocationNotificationAttempts", "revocationNotificationError", "revocationNotificationSentAt", "yearLevel", "entryAcademicYear", "entrySemester", "journeyStart", "journeyEnd", "journeyStartAcademicYear", "journeyStartSemester", "journeyEndSemester", "school", "generalAverage", "dateEnrolled", "dateRemoved", "remarks", "createdAt", "updatedAt", "graduatedAt", "graduatedBy", "graduationReadyAt", "exitClearanceStatus", "exitClearanceUrl", "schoolClearanceVerified", "skClearanceVerified", "graduationRemarks", "retentionExpiresAt"];
-      const dateFields = ["revocationNotificationSentAt", "dateEnrolled", "dateRemoved", "createdAt", "updatedAt", "graduatedAt", "graduationReadyAt", "retentionExpiresAt"];
+      const fields = ["id", "userId", "status", "complianceProbationDeadlineAt", "complianceProbationSemester", "revocationReason", "revocationNotes", "isPermanentlyDisqualified", "identityFingerprint", "revocationNotificationStatus", "revocationNotificationAttempts", "revocationNotificationError", "revocationNotificationSentAt", "yearLevel", "entryAcademicYear", "entrySemester", "journeyStart", "journeyEnd", "journeyStartAcademicYear", "journeyStartSemester", "journeyEndSemester", "school", "generalAverage", "dateEnrolled", "dateRemoved", "remarks", "createdAt", "updatedAt", "graduatedAt", "graduatedBy", "graduationReadyAt", "exitClearanceStatus", "exitClearanceUrl", "schoolClearanceVerified", "skClearanceVerified", "graduationRemarks", "retentionExpiresAt"];
+      const dateFields = ["complianceProbationDeadlineAt", "revocationNotificationSentAt", "dateEnrolled", "dateRemoved", "createdAt", "updatedAt", "graduatedAt", "graduationReadyAt", "retentionExpiresAt"];
       return {
         matchKeys: [idMatchKey(id)],
         createData: recordToInput<PrismaTypes.GranteeCreateManyInput>(mapped, fields, dateFields),
@@ -1160,10 +1160,16 @@ async function restoreSnapshot(snapshot: BackupSnapshot, actorId: string) {
       const key = requiredStringField(row, "key", "Backup admin setting is missing its key.");
       return {
         matchKeys: [`key:${key}`],
-        createData: recordToInput<PrismaTypes.AdminSettingsCreateManyInput>(row, ["key", "totalBudget"]),
+        createData: recordToInput<PrismaTypes.AdminSettingsCreateManyInput>(
+          row,
+          ["key", "totalBudget", "granteeComplianceProbationDays"],
+        ),
         updateOperation: () => prisma.adminSettings.update({
           where: { key },
-          data: recordToInput<PrismaTypes.AdminSettingsUpdateManyMutationInput>(row, ["totalBudget"]),
+          data: recordToInput<PrismaTypes.AdminSettingsUpdateManyMutationInput>(
+            row,
+            ["totalBudget", "granteeComplianceProbationDays"],
+          ),
         }),
       };
     },

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { useAuth } from "@/app/components/AuthProvider";
 import { Avatar } from "@/components/ui/Avatar";
+import { getAvatarSessionStorageKey } from "@/lib/avatar-url";
 import {
   GRANTEE_PLACEHOLDER_SCHOOL,
   GRANTEE_PLACEHOLDER_YEAR_LEVEL,
@@ -111,17 +112,27 @@ export function ProfileSettingsForm({
   }, []);
 
   useEffect(() => {
-    // Prefer server-stored avatar; fall back to local storage for older data
+    const userId = authUser?.id;
+    const avatarCacheKey = userId ? getAvatarSessionStorageKey(userId) : null;
+    let active = true;
+
     (async () => {
       try {
         const res = await fetch("/api/session", { cache: "no-store" });
-        if (res.ok) {
-          const body = await res.json();
-          const serverUser = body.user;
-          const fallback = serverUser?.profilePhotoFallbackUrl ?? null;
-          const storedAvatar = localStorage.getItem("skonnect-avatar");
-          setFallbackAvatarUrl(fallback);
-          setAvatarPreview((current) => serverUser?.avatarUrl || storedAvatar || fallback || current);
+        if (!res.ok) return;
+        const body = await res.json();
+        const serverUser = body.user;
+        if (!active || !serverUser || (userId && serverUser.id !== userId)) return;
+        const fallback = serverUser.profilePhotoFallbackUrl ?? null;
+        const serverAvatar = serverUser.avatarUrl || fallback || null;
+        const cachedAvatar = avatarCacheKey
+          ? window.sessionStorage.getItem(avatarCacheKey)
+          : null;
+        const avatar = serverAvatar || cachedAvatar || null;
+        setFallbackAvatarUrl(fallback);
+        setAvatarPreview(avatar);
+        if (avatarCacheKey && serverAvatar) {
+          window.sessionStorage.setItem(avatarCacheKey, serverAvatar);
         }
       } catch {}
     })();
@@ -134,7 +145,10 @@ export function ProfileSettingsForm({
     }
 
     window.dispatchEvent(new Event("skonnect-profile-updated"));
-  }, [email, fullName, phoneNumber]);
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id, email, fullName, phoneNumber]);
 
   useEffect(() => {
     if (state?.message) {
@@ -173,7 +187,11 @@ export function ProfileSettingsForm({
       }
 
       setAvatarPreview(body.avatarUrl);
-      try { localStorage.setItem("skonnect-avatar", body.avatarUrl); } catch {}
+      if (authUser?.id) {
+        try {
+          window.sessionStorage.setItem(getAvatarSessionStorageKey(authUser.id), body.avatarUrl);
+        } catch {}
+      }
       dispatchProfileUpdate(formData.fullName, formData.email, formData.phoneNumber, body.avatarUrl);
     } catch (error) {
       console.error("Unable to upload profile picture:", error);
@@ -191,10 +209,12 @@ export function ProfileSettingsForm({
         throw new Error("Unable to remove the saved profile picture.");
       }
 
-      if (fallbackAvatarUrl) {
-        localStorage.setItem("skonnect-avatar", fallbackAvatarUrl);
-      } else {
-        localStorage.removeItem("skonnect-avatar");
+      if (authUser?.id) {
+        try {
+          const cacheKey = getAvatarSessionStorageKey(authUser.id);
+          if (fallbackAvatarUrl) window.sessionStorage.setItem(cacheKey, fallbackAvatarUrl);
+          else window.sessionStorage.removeItem(cacheKey);
+        } catch {}
       }
       setAvatarPreview(fallbackAvatarUrl);
       dispatchProfileUpdate(formData.fullName, formData.email, formData.phoneNumber, fallbackAvatarUrl);

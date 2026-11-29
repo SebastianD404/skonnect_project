@@ -1,11 +1,14 @@
 import GranteeDashboardContent from "./GranteeDashboardContent";
 import GranteeDataRefresh from "./GranteeDataRefresh";
+import { getGranteeComplianceProbationDays } from "@/lib/skeap-compliance-probation";
 
-export default function GranteeDashboardPage() {
+export default async function GranteeDashboardPage() {
+  const complianceProbationDays = await getGranteeComplianceProbationDays();
+
   return (
     <>
       <GranteeDataRefresh />
-      <GranteeDashboardContent />
+      <GranteeDashboardContent complianceProbationDays={complianceProbationDays} />
     </>
   );
 }

@@ -5,6 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { getExactAge } from "@/lib/skeap-age";
+import { normalizeAdminTablePageSize } from "@/lib/admin-pagination";
+import { SkeletonBar } from "@/app/admin/components/AdminSkeletonPrimitives";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import {
   isKKMemberArchiveReason,
@@ -79,20 +81,106 @@ function BirthDateAge({ birthDate }: { birthDate: Date | string }) {
   );
 }
 
+function ArchivedMembersMobileSkeleton() {
+  return (
+    <div aria-hidden="true" className="space-y-3">
+      {Array.from({ length: 5 }, (_, row) => (
+        <article
+          key={row}
+          className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-2">
+              <SkeletonBar width={row % 2 ? "w-36" : "w-44"} height="h-4" className="max-w-full" />
+              <SkeletonBar width="w-32" height="h-3" className="max-w-full bg-slate-100" />
+            </div>
+            <SkeletonBar width="w-24" height="h-6" className="shrink-0 rounded-full bg-slate-100" />
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-3 border-y border-slate-100 py-3">
+            {[0, 1, 2, 3].map((field) => (
+              <div key={field} className="space-y-2">
+                <SkeletonBar width="w-16" height="h-2.5" className="bg-slate-100" />
+                <SkeletonBar width={field % 2 ? "w-20" : "w-24"} height="h-3" className="max-w-full" />
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <SkeletonBar width="w-28" height="h-3" />
+            <div className="flex gap-2">
+              <SkeletonBar width="w-9" height="h-9" className="rounded-lg" />
+              <SkeletonBar width="w-9" height="h-9" className="rounded-lg" />
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function ArchivedMembersTableSkeletonRows() {
+  return (
+    <>
+      {Array.from({ length: 5 }, (_, row) => (
+        <tr key={row} className="h-[72px]" aria-hidden="true">
+          <td className="px-3 py-3">
+            <SkeletonBar width={row % 2 ? "w-32" : "w-40"} height="h-3.5" className="max-w-full" />
+            <SkeletonBar width="w-28" height="h-3" className="mt-2 max-w-full bg-slate-100" />
+          </td>
+          <td className="px-3 py-3">
+            <SkeletonBar width="w-24" height="h-3.5" />
+            <SkeletonBar width="w-12" height="h-3" className="mt-2 bg-slate-100" />
+          </td>
+          <td className="px-3 py-3">
+            <SkeletonBar width="w-24" height="h-3.5" />
+          </td>
+          <td className="px-3 py-3">
+            <SkeletonBar width="w-24" height="h-3.5" className="max-w-full" />
+          </td>
+          <td className="px-3 py-3 text-center">
+            <SkeletonBar width="w-8" height="h-3.5" className="mx-auto" />
+          </td>
+          <td className="px-3 py-3">
+            <SkeletonBar width="w-24" height="h-6" className="rounded-full bg-slate-100" />
+          </td>
+          <td className="px-3 py-3">
+            <SkeletonBar width="w-20" height="h-3.5" />
+          </td>
+          <td className="px-2 py-3 text-right">
+            <div className="inline-flex gap-2">
+              <SkeletonBar width="w-8" height="h-8" className="rounded-lg" />
+              <SkeletonBar width="w-8" height="h-8" className="rounded-lg" />
+            </div>
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
 export function ArchivedMembersTable({
   records,
   initialQuery,
   totalCount,
+  page,
+  pageSize,
 }: {
   records: KKProfilingRegistration[];
   initialQuery: string;
   totalCount: number;
+  page: number;
+  pageSize: number;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [restoreSuccess, setRestoreSuccess] = useState<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const requestedPage = Number(searchParams.get("page") ?? page);
+  const requestedPageSize = Number(searchParams.get("pageSize") ?? pageSize);
+  const isLoading =
+    query.trim() !== initialQuery.trim() ||
+    (Number.isFinite(requestedPage) && Math.max(1, Math.floor(requestedPage)) !== page) ||
+    normalizeAdminTablePageSize(requestedPageSize) !== pageSize;
   const hasActiveSearch = Boolean(query.trim() || initialQuery.trim());
   const emptyState = records.length > 0
     ? null
@@ -135,6 +223,7 @@ export function ArchivedMembersTable({
           <input
             type="search"
             value={query}
+            aria-busy={isLoading}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter by name, email, classification, or reason..."
             title="Filters archived KK youth profiles"
@@ -142,8 +231,13 @@ export function ArchivedMembersTable({
           />
         </label>
       </div>
-      <div className="flex flex-col gap-3 p-3 xl:hidden">
-        {records.map((record) => {
+      {isLoading ? (
+        <span role="status" aria-live="polite" className="sr-only">
+          Loading archived KK youth
+        </span>
+      ) : null}
+      <div className="flex flex-col gap-3 p-3 xl:hidden" aria-busy={isLoading}>
+        {isLoading ? <ArchivedMembersMobileSkeleton /> : records.map((record) => {
           const memberName = record.user?.fullName || record.fullName;
           const memberEmail = record.user?.email || record.email;
           return (
@@ -188,7 +282,7 @@ export function ArchivedMembersTable({
             </article>
           );
         })}
-        {emptyState ? (
+        {!isLoading && emptyState ? (
           <div
             role={totalCount > 0 ? "alert" : undefined}
             className={`rounded-2xl border px-6 py-12 text-center text-sm ${
@@ -203,8 +297,9 @@ export function ArchivedMembersTable({
       </div>
       <div
         className="hidden w-full min-w-0 xl:block"
+        aria-busy={isLoading}
       >
-        <table className="w-full table-fixed border-collapse text-left text-sm">
+        <table className="w-full table-fixed border-collapse text-left text-sm" aria-busy={isLoading}>
           <colgroup>
             <col style={{ width: "18%" }} />
             <col style={{ width: "12%" }} />
@@ -227,8 +322,8 @@ export function ArchivedMembersTable({
               <th className="whitespace-nowrap px-2 py-3 text-right">ACTIONS</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 text-slate-700">
-            {records.map((record) => {
+          <tbody className="divide-y divide-slate-100 text-slate-700" aria-busy={isLoading}>
+            {isLoading ? <ArchivedMembersTableSkeletonRows /> : records.map((record) => {
               const memberName = record.user?.fullName || record.fullName;
               return (
                 <tr key={record.id} className="transition-colors hover:bg-slate-50/70">
@@ -259,7 +354,7 @@ export function ArchivedMembersTable({
                 </tr>
               );
             })}
-            {emptyState ? (
+            {!isLoading && emptyState ? (
               <tr>
                 <td
                   colSpan={8}

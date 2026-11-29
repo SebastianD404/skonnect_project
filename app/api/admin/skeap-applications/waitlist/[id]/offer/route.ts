@@ -23,6 +23,8 @@ import {
   sendWaitlistSlotOfferEmail,
 } from "@/lib/skeap-waitlist-offers";
 
+export const maxDuration = 60;
+
 async function authorizeAdmin() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -333,7 +335,7 @@ export async function POST(
         waitlistOfferExpiresAt: deadline.toISOString(),
         waitlistOfferMessage: message,
       };
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
 
     let emailSent = false;
     let emailSkipped = false;

@@ -12,6 +12,7 @@ export type NonCompliantGrantee = {
   email: string | null;
   school: string;
   yearLevel: string;
+  complianceProbationDeadlineAt: Date | null;
   submittedAt: Date | null;
   statusLabel: string;
   issues: string[];
@@ -51,7 +52,7 @@ export async function getNonCompliantGrantees(
   const search = options.search?.trim() ?? "";
   const contains = { contains: search, mode: Prisma.QueryMode.insensitive };
   const where: Prisma.GranteeWhereInput = {
-    status: "ACTIVE",
+    status: { in: ["ACTIVE", "PROBATIONARY"] },
     AND: [
       {
         OR: [
@@ -82,6 +83,7 @@ export async function getNonCompliantGrantees(
     id: true,
     school: true,
     yearLevel: true,
+    complianceProbationDeadlineAt: true,
     user: { select: { fullName: true, email: true } },
     submissions: {
       where: semesterWhere,
@@ -144,6 +146,7 @@ export async function getNonCompliantGrantees(
       email: grantee.user.email,
       school: grantee.school,
       yearLevel: grantee.yearLevel,
+      complianceProbationDeadlineAt: grantee.complianceProbationDeadlineAt,
       submittedAt: submission?.submittedAt ?? null,
       statusLabel: !submission
         ? "Missing Submission"
