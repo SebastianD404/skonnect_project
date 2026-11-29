@@ -10,6 +10,7 @@ import {
   getPlatformAccountUsersPage,
   isPlatformAccountMetricKey,
 } from "@/lib/platform-metrics";
+import SystemAdminPageHeader from "../components/SystemAdminPageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -76,21 +77,11 @@ export default async function SystemAdminUsersPage({
 
   return (
     <div className="w-full max-w-7xl mx-auto flex flex-col gap-6 sm:gap-8">
-      <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-        <span>System Admin</span>
-        <span>/</span>
-        <span className="text-slate-900">Users</span>
-      </div>
-
-      <header>
-        <div className="space-y-2">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">System Admin</p>
-          <h1 className="text-4xl font-black text-slate-950 sm:text-5xl">Users &amp; Roles</h1>
-          <p className="max-w-2xl text-sm text-slate-600">
-            Grant or revoke SK Admin workspace access for Barangay Pico SK Officials. Youth and Grantee statuses are assigned automatically through KK Profiling and SKEAP workflows.
-          </p>
-        </div>
-      </header>
+      <SystemAdminPageHeader
+        section="Users"
+        title="Users & Roles"
+        subtitle="Grant or revoke SK Admin workspace access for Barangay Pico SK Officials. Youth and Grantee statuses are assigned automatically through KK Profiling and SKEAP workflows."
+      />
 
       <UserRoleManager
         metrics={metrics}

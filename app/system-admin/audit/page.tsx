@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuditStartDate } from "@/lib/audit/time-range";
 import { normalizeAdminTablePageSize } from "@/lib/admin-pagination";
 import AuditLogsTable from "./AuditLogsTable";
+import SystemAdminPageHeader from "../components/SystemAdminPageHeader";
 
 export default async function SystemAdminAuditPage({
   searchParams,
@@ -47,15 +48,11 @@ export default async function SystemAdminAuditPage({
 
   return (
     <div className="w-full max-w-7xl mx-auto flex flex-col gap-6 sm:gap-8">
-      <header className="space-y-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          SYSTEM ADMIN / AUDIT LOGS
-        </p>
-        <h1 className="text-4xl font-black text-slate-950 sm:text-5xl">Audit Logs</h1>
-        <p className="max-w-2xl text-sm text-slate-600">
-          Review recorded changes across the platform for compliance and accountability.
-        </p>
-      </header>
+      <SystemAdminPageHeader
+        section="Audit Logs"
+        title="Audit Logs"
+        subtitle="Review recorded changes across the platform for compliance and accountability."
+      />
 
       <AuditLogsTable
         page={page}

@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import KnowledgeBaseAudit from "@/app/admin/knowledge-base/KnowledgeBaseAudit";
+import SystemAdminPageHeader from "../components/SystemAdminPageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,11 @@ export default async function SystemAdminKnowledgeBasePage() {
 
   return (
     <div className="w-full max-w-7xl mx-auto flex flex-col gap-6 sm:gap-8">
+      <SystemAdminPageHeader
+        section="Knowledge Base"
+        title="Knowledge Base"
+        subtitle="Review and manage knowledge articles used by the AI assistant to answer youth inquiries."
+      />
       <KnowledgeBaseAudit
         databaseCategories={categoryRecords.map(({ sourceType }) => sourceType)}
         documents={documents.map((document) => ({

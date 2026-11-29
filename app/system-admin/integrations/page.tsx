@@ -1,6 +1,7 @@
 import { Bot, Database, ShieldCheck } from "lucide-react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { prisma } from "@/lib/prisma";
+import SystemAdminPageHeader from "../components/SystemAdminPageHeader";
 
 export const dynamic = "force-dynamic";
 
@@ -117,15 +118,11 @@ export default async function SystemAdminIntegrationsPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-6 sm:gap-8">
-      <header>
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          System Admin / API Integrations
-        </div>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">API Integrations</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-500">
-          Monitor real-time connectivity and status for external AI models, authentication services, and system databases.
-        </p>
-      </header>
+      <SystemAdminPageHeader
+        section="API Integrations"
+        title="API Integrations"
+        subtitle="Monitor real-time connectivity and status for external AI models, authentication services, and system databases."
+      />
 
       <div className="grid w-full grid-cols-1 gap-3 md:auto-rows-fr md:grid-cols-2">
         <IntegrationCard

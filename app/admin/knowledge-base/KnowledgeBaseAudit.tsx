@@ -140,18 +140,6 @@ export default function KnowledgeBaseAudit({
 
   return (
     <section>
-      <div className="mb-6">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">AI Assistant</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            RAG Knowledge Base Audit
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Review and manage knowledge articles used by the AI assistant to answer youth inquiries.
-          </p>
-        </div>
-      </div>
-
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="sr-only" htmlFor="knowledge-base-search">Search knowledge base</label>
         <input
