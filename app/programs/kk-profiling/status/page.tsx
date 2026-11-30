@@ -699,7 +699,7 @@ export default function KKProfilingStatusPage() {
                     </div>
                     <div className="mt-5 w-full divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200">
                       {[
-                        ["2x2 ID Picture", profile.photoFileUrl, "Profile photo", "Image document"],
+                        ["2x2 ID Picture", profile.photoFileUrl, "ID picture", "Image document"],
                         ["Birth Certificate", profile.birthCertificateFileUrl, "Foundational identity", "PDF or image"],
                         ["Front of ID", profile.idFrontFileUrl, "Primary Credential", "JPG document"],
                         ["Back of ID", profile.idBackFileUrl, "Secondary Credential", "JPG document"],

@@ -831,7 +831,12 @@ export function AdminKKProfilingFormView({
 
               <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                 {registration.photoFileUrl ? (
-                  <PrintableDocumentCard title="2x2 ID Picture" subtitle="Profile photo" url={registration.photoFileUrl} />
+                  <PrintableDocumentCard
+                    title="2x2 ID Picture"
+                    subtitle="ID picture"
+                    url={registration.photoFileUrl}
+                    manualCheck={registration.ocrFallbackDocuments?.includes("profilePicture")}
+                  />
                 ) : null}
                 {registration.birthCertificateFileUrl ? (
                   <PrintableDocumentCard

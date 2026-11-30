@@ -307,7 +307,9 @@ function UnifiedDocumentDropzone({
         <img
           src={previewUrl}
           alt={`${title} preview`}
-          className="absolute inset-0 h-full w-full object-cover"
+          className={`absolute inset-0 h-full w-full bg-slate-800 ${
+            title === "2x2 ID Picture" ? "object-contain" : "object-cover"
+          }`}
           onError={() => setFailedPreviewUrl(previewUrl)}
         />
       ) : null}
@@ -631,7 +633,7 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
           setSelectedFiles(clearedFiles);
           setIdHashCheckStatus("duplicate");
           setIdHashCheckError(
-            "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+            "This ID was already used.",
           );
           return;
         }
@@ -1183,11 +1185,11 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
 
             <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
               <UnifiedDocumentDropzone
-                title="Profile Picture (2x2)"
+                title="2x2 ID Picture"
                 existingUrl={registration.photoFileUrl}
                 selectedFile={selectedFiles.photo}
                 accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
-                helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
+                helper="JPG/JFIF, PNG, or WebP (max. 10MB) · Formal 1:1 photo printed on your digital form."
                 heightClassName="h-48"
                 onFileChange={(file) => handleFileChange("photo", file)}
               />

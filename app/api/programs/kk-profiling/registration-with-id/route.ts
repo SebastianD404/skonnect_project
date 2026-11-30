@@ -170,7 +170,7 @@ export async function PUT(request: NextRequest) {
       if (duplicateIdDocument) {
         return NextResponse.json(
           {
-            error: "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+            error: "This ID was already used.",
           },
           { status: 409 },
         );
@@ -375,7 +375,7 @@ export async function PUT(request: NextRequest) {
     ) {
       return NextResponse.json(
         {
-          error: "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+          error: "This ID was already used.",
         },
         { status: 409 },
       );

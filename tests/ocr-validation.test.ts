@@ -3,6 +3,7 @@ import {
   analyzeGradeReportText,
   hasBackIdVerificationEvidence,
   normalizeOcrText,
+  normalizeRecognizedText,
   validateRecognizedText,
 } from "@/lib/ocrValidation";
 import {
@@ -56,22 +57,21 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("success");
     expect(result.nameMatched).toBe(true);
-    expect(result.matchedKeywords).toContain("Student");
+    expect(result.matchedKeywords).toContain("Student ID");
   });
 
-  it("sends uncertain or low-text IDs for verification instead of blocking the upload", () => {
+  it("rejects unreadable or unrelated ID text instead of accepting it for verification", () => {
     const result = validateRecognizedText("front_id", "ID");
     const unrelated = validateRecognizedText(
       "front_id",
       "A menu of daily specials, soups, sandwiches and desserts.",
     );
 
-    expect(result.status).toBe("needs_review");
+    expect(result.status).toBe("UNREADABLE");
     expect(result.errorCode).toBe("LOW_CONFIDENCE");
     expect(result.reason).toBe("UNREADABLE");
-    expect(result.extractedText).toBe("ID");
-    expect(unrelated.status).toBe("needs_review");
-    expect(unrelated.badgeText).toBe("For Verification");
+    expect(result.extractedText).toBe("id");
+    expect(unrelated.status).toBe("error");
     expect(unrelated.reason).toBe("INVALID_DOCUMENT");
   });
 
@@ -106,12 +106,12 @@ describe("browser OCR document validation", () => {
   it("uses the distinct validIdBack rule for back-side keywords without front-side or DOB checks", () => {
     const result = validateRecognizedText(
       "validIdBack",
-      "PERSON TO CONTACT IN CASE OF EMERGENCY. SIGNATURE. RULES ON USE OF THIS ID. Birthdate: 12/31/2000.",
+      "STUDENT ID NO. 2025-1047. PERSON TO CONTACT IN CASE OF EMERGENCY. SIGNATURE. RULES ON USE OF THIS ID. Birthdate: 12/31/2000.",
       { profileBirthDate: "01/15/2005" },
     );
     const specimenCard = validateRecognizedText(
       "validIdBack",
-      "Specimen. Registrar. Address. Student Identification Card.",
+      "Specimen. Address. Student Identification Card.",
     );
     const unrelatedCertificate = validateRecognizedText(
       "validIdBack",
@@ -120,8 +120,8 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("success");
     expect(specimenCard.status).toBe("success");
-    expect(unrelatedCertificate.status).toBe("needs_review");
-    expect(unrelatedCertificate.badgeText).toBe("For Verification");
+    expect(unrelatedCertificate.status).toBe("error");
+    expect(unrelatedCertificate.reason).toBe("INVALID_DOCUMENT");
   });
 
   it("recognizes back-side verification evidence from birth date, contact, address, or emergency text", () => {
@@ -131,20 +131,20 @@ describe("browser OCR document validation", () => {
 
     const result = validateRecognizedText(
       "back_id",
-      "PERSON TO CONTACT IN CASE OF EMERGENCY. Address and Birth Date.",
+      "ID NO. 1047. PERSON TO CONTACT IN CASE OF EMERGENCY. Address and Birth Date.",
     );
     expect(result.status).toBe("success");
   });
 
-  it("routes unrelated back-side text to verification instead of hard-blocking it", () => {
+  it("rejects unrelated back-side text without an ID keyword", () => {
     const result = validateRecognizedText(
       "back_id",
       "A menu of daily specials, soups, sandwiches and desserts.",
     );
 
-    expect(result.status).toBe("needs_review");
+    expect(result.status).toBe("error");
     expect(result.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
-    expect(result.badgeText).toBe("For Verification");
+    expect(result.reason).toBe("INVALID_DOCUMENT");
   });
 
   it("flags a readable but mismatched ID for SK Admin verification", () => {
@@ -154,10 +154,10 @@ describe("browser OCR document validation", () => {
       { firstName: "Brian", lastName: "Conner" },
     );
 
-    expect(result.status).toBe("needs_review");
+    expect(result.status).toBe("error");
     expect(result.errorCode).toBe("NAME_MISMATCH");
     expect(result.reason).toBe("NAME_MISMATCH");
-    expect(result.extractedText).toContain("BENGUET STATE COLLEGE");
+    expect(result.extractedText).toContain("benguet state college");
   });
 
   it("rejects a low-income certificate even if it mentions residency and six months", () => {
@@ -168,6 +168,195 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("error");
     expect(result.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
+  });
+
+  it("rejects a grade sheet as a residency certificate", () => {
+    const result = validateRecognizedText(
+      "certificate",
+      "Easage Pass Grade First Semester Units Dean",
+    );
+
+    expect(result.status).toBe("error");
+    expect(result.reason).toBe("INVALID_DOCUMENT");
+    expect(result.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
+  });
+
+  it("normalizes case, punctuation, and whitespace for document checks", () => {
+    expect(normalizeRecognizedText("  BARANGAY-PICO,\nResidency! ")).toBe(
+      "barangay pico residency",
+    );
+  });
+
+  it.each([
+    "CERTIFICATE OF RESIDENCY. Barangay Pico, La Trinidad. Maria Santos is a resident for 6 months.",
+    "CERTIFICATE OF RESIDENCY. Punong Barangay. Maria Santos has lived here for 6 months.",
+  ])("accepts residency evidence with a supported local indicator: %s", (text) => {
+    const result = validateRecognizedText("certificate", text);
+
+    expect(result.status).toBe("success");
+    expect(result.isValid).toBe(true);
+  });
+
+  it("requires a recognized birth-certificate keyword before checking the name", () => {
+    const unrelated = validateRecognizedText(
+      "birth_certificate",
+      "Easage Pass Grade. Maria Santos. First Semester.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const valid = validateRecognizedText(
+      "birth_certificate",
+      "PSA Certificate of Live Birth. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(unrelated.reason).toBe("INVALID_DOCUMENT");
+    expect(valid.status).toBe("success");
+  });
+
+  it("accepts supported civil registrar wording but rejects enrollment documents as birth certificates", () => {
+    const valid = validateRecognizedText(
+      "birth_certificate",
+      "Municipal Civil Registrar. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const enrollment = validateRecognizedText(
+      "birth_certificate",
+      "Certificate of Enrollment. Registrar. First Semester. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(valid.status).toBe("success");
+    expect(enrollment.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it("accepts cropped PSA forms with two body phrases and allows barangay in a parent address", () => {
+    const cropped = validateRecognizedText(
+      "birth_certificate",
+      "Easage BC. Attendant at birth. Born alive. Father: Juan Santos. Address: Barangay Pico.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const fullCertificateWithAddress = validateRecognizedText(
+      "birth_certificate",
+      "Philippine Statistics Authority. Birth Certificate. Maria Santos. Mother: Ana Santos. Address: Barangay Pico.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(cropped.status).toBe("success");
+    expect(fullCertificateWithAddress.status).toBe("success");
+  });
+
+  it("normalizes common OCR digit swaps and accepts PSA informant certification text", () => {
+    const headerTypo = validateRecognizedText(
+      "birth_certificate",
+      "PSA L1ve B1rth. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const bodyMarkers = validateRecognizedText(
+      "birth_certificate",
+      "Certification of informant. Medical records. Informant. Barangay Pico. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(headerTypo.status).toBe("success");
+    expect(bodyMarkers.status).toBe("success");
+  });
+
+  it("rejects cropped school and barangay assistance documents as birth certificates", () => {
+    const schoolDocument = validateRecognizedText(
+      "birth_certificate",
+      "Attendant at birth. Born alive. First Semester. Final Grade. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const barangayCertificate = validateRecognizedText(
+      "birth_certificate",
+      "Certificate of Live Birth. Punong Barangay. Cash for Work. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(schoolDocument.reason).toBe("INVALID_DOCUMENT");
+    expect(barangayCertificate.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it.each([
+    "Certificate of Residency. Live Birth. Maria Santos.",
+    "Certificate of Enrollment. Live Birth. Maria Santos.",
+    "First Semester. Live Birth. Maria Santos.",
+    "Second Semester. Live Birth. Maria Santos.",
+    "Final Grade. Live Birth. Maria Santos.",
+    "Pass Grade. Live Birth. Maria Santos.",
+    "Cash for Work. Live Birth. Maria Santos.",
+    "Certificate of Indigency. Live Birth. Maria Santos.",
+    "Low Income. Live Birth. Maria Santos.",
+    "Student ID. Live Birth. Maria Santos.",
+    "Driver License. Live Birth. Maria Santos.",
+  ])("rejects explicitly incompatible birth-certificate text: %s", (text) => {
+    const result = validateRecognizedText(
+      "birth_certificate",
+      text,
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(result.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it("reports a mismatch when a visible birth-certificate header has neither applicant name", () => {
+    const result = validateRecognizedText(
+      "birth_certificate",
+      "Certificate of Live Birth. Father: John Doe. Mother: Jane Doe.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(result.reason).toBe("NAME_MISMATCH");
+  });
+
+  it("requires the applicant name to match after a document type passes", () => {
+    const birthCertificate = validateRecognizedText(
+      "birth_certificate",
+      "Certificate of Live Birth. Maria Santos.",
+      { firstName: "Alice", lastName: "Person" },
+    );
+
+    expect(birthCertificate.reason).toBe("NAME_MISMATCH");
+  });
+
+  it("rejects ID-front school and barangay documents despite matching ID-like keywords", () => {
+    const gradeSheet = validateRecognizedText(
+      "front_id",
+      "Student ID. First Semester. Final Grade. Maria Santos.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+    const barangayLetter = validateRecognizedText(
+      "front_id",
+      "Republic of the Philippines. To Whom It May Concern. Barangay Pico.",
+      { firstName: "Maria", lastName: "Santos" },
+    );
+
+    expect(gradeSheet.reason).toBe("INVALID_DOCUMENT");
+    expect(barangayLetter.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it("validates 2x2 photos with lightweight OCR and rejects text-heavy documents", () => {
+    const photo = validateRecognizedText("profile_picture", "Maria Santos");
+    const certificate = validateRecognizedText(
+      "profile_picture",
+      "This is to certify that Maria Santos is a resident of Barangay Pico.",
+    );
+    const gradeSheet = validateRecognizedText(
+      "profile_picture",
+      "Student result shows first semester units and final grade in the curriculum for the current term.",
+    );
+
+    expect(photo.status).toBe("success");
+    expect(certificate.reason).toBe("INVALID_DOCUMENT");
+    expect(certificate.message).toBe("Upload a 2x2 ID picture, not a document.");
+    expect(gradeSheet.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it("returns UNREADABLE rather than accepting empty OCR text for a profile photo", () => {
+    const result = validateRecognizedText("profile_picture", "");
+
+    expect(result.status).toBe("UNREADABLE");
+    expect(result.success).toBe(false);
   });
 
   it.each([
@@ -197,15 +386,15 @@ describe("browser OCR document validation", () => {
     expect(residencyCertificate.isValid).toBe(true);
   });
 
-  it("checks a readable residency document's name before its duration requirement", () => {
+  it("checks a readable residency document's name after its duration requirement", () => {
     const result = validateRecognizedText(
       "certificate",
-      "CERTIFICATE OF RESIDENCY. Barangay Pico, La Trinidad. Maria Santos is a resident of this barangay.",
+      "CERTIFICATE OF RESIDENCY. Barangay Pico, La Trinidad. Maria Santos is a resident for 6 months.",
       { firstName: "Alice", lastName: "Person" },
     );
 
     expect(result.reason).toBe("NAME_MISMATCH");
-    expect(result.extractedText).toContain("Maria Santos");
+    expect(result.extractedText).toContain("maria santos");
   });
 
   it("rejects a residency certificate that states only five months", () => {
@@ -254,14 +443,13 @@ describe("browser OCR document validation", () => {
     expect(result.badgeText).toBe("Needs Manual Check");
   });
 
-  it("requires the residency certificate to identify Barangay Pico, La Trinidad", () => {
+  it("requires a supported local residency indicator", () => {
     const result = validateRecognizedText(
       "certificate",
       "CERTIFICATE OF RESIDENCY. Barangay Pico. Maria Santos has lived here for 6 months.",
     );
 
-    expect(result.status).toBe("error");
-    expect(result.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
+    expect(result.status).toBe("success");
   });
 });
 

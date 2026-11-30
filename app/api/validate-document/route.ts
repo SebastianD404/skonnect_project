@@ -88,7 +88,7 @@ function getFriendlyValidationResponse(documentType: DocumentType, result: { suc
     const validation = validateRecognizedText("certificate", trimmedText);
     return {
       success: validation.isValid,
-      status: validation.status,
+      status: validation.status === "UNREADABLE" ? "error" : validation.status,
       badgeText: validation.badgeText,
       message: validation.message,
       isValid: validation.isValid,

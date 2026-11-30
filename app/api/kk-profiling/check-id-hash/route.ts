@@ -46,8 +46,7 @@ export async function POST(request: NextRequest) {
     isDuplicate: Boolean(duplicate),
     ...(duplicate
       ? {
-          message:
-            "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+          message: "This ID was already used.",
         }
       : {}),
   });

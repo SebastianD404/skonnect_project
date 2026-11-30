@@ -17,9 +17,8 @@ import {
   type DocumentVerificationState,
 } from "@/app/components/DocumentOCRValidationExample";
 import FormFieldLabel from "@/app/components/FormFieldLabel";
-import { doesOcrTextMatchName } from "@/lib/ocrNameVerification";
 import { compressImageForUpload } from "@/lib/image-compression";
-import { ChevronDown, Eye, EyeOff, Info, MapPin } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, MapPin } from "lucide-react";
 import KkProfilingSuccessInterstitial from "@/app/programs/kk-profiling/KkProfilingSuccessInterstitial";
 import {
   getPlaceOfBirthSuggestion,
@@ -62,29 +61,25 @@ const MAX_KK_PROFILING_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const FORM_DATA_PART_OVERHEAD_BYTES = 512;
 type ProfilingDocumentKey = "photo" | "birthCertificate" | "front" | "back" | "residency";
 type OcrFallbackSlot =
+  | "profilePicture"
   | "certificateOfResidency"
   | "birthCertificate"
   | "validIdFront"
   | "validIdBack";
-type OcrFallbackAttempts = Record<OcrFallbackSlot, number>;
 type ProfilingField = keyof typeof initialForm;
 
-const EMPTY_OCR_FALLBACK_ATTEMPTS: OcrFallbackAttempts = {
-  certificateOfResidency: 0,
-  birthCertificate: 0,
-  validIdFront: 0,
-  validIdBack: 0,
-};
 const OCR_FALLBACK_DOCUMENTS: Array<{
   slot: OcrFallbackSlot;
   documentKey: ProfilingDocumentKey;
 }> = [
+  { slot: "profilePicture", documentKey: "photo" },
   { slot: "certificateOfResidency", documentKey: "residency" },
   { slot: "birthCertificate", documentKey: "birthCertificate" },
   { slot: "validIdFront", documentKey: "front" },
   { slot: "validIdBack", documentKey: "back" },
 ];
 const OCR_FALLBACK_SLOT_BY_DOCUMENT: Partial<Record<ProfilingDocumentKey, OcrFallbackSlot>> = {
+  photo: "profilePicture",
   residency: "certificateOfResidency",
   birthCertificate: "birthCertificate",
   front: "validIdFront",
@@ -93,22 +88,6 @@ const OCR_FALLBACK_SLOT_BY_DOCUMENT: Partial<Record<ProfilingDocumentKey, OcrFal
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function normalizeOcrFallbackAttempts(value: unknown): OcrFallbackAttempts {
-  const record = isRecord(value) ? value : {};
-  const countFor = (key: OcrFallbackSlot) => {
-    const count = record[key];
-    return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
-      ? count
-      : 0;
-  };
-  return {
-    certificateOfResidency: countFor("certificateOfResidency"),
-    birthCertificate: countFor("birthCertificate"),
-    validIdFront: countFor("validIdFront"),
-    validIdBack: countFor("validIdBack"),
-  };
 }
 
 const PROFILING_VALIDATION_ORDER: ProfilingField[] = [
@@ -264,10 +243,8 @@ export default function KKProfilingForm({
   const postSubmitModalOpenRef = useRef(false);
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
-  const [attemptsBySlot, setAttemptsBySlot] = useState<OcrFallbackAttempts>(
-    EMPTY_OCR_FALLBACK_ATTEMPTS,
-  );
-  const attemptsBySlotRef = useRef(attemptsBySlot);
+  const [attemptsBySlot, setAttemptsBySlot] = useState<Record<string, number>>({});
+  const attemptsBySlotRef = useRef<Record<string, number>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -338,75 +315,6 @@ export default function KKProfilingForm({
   ].filter(Boolean).join(" ");
 
   useEffect(() => {
-    const firstName = form.firstName.trim();
-    const lastName = form.lastName.trim();
-    setDocumentVerificationState((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const key of ["birthCertificate", "front", "residency"] as const) {
-        const state = current[key];
-        if (
-          state.status === "manual_review_fallback" ||
-          !state.extractedText ||
-          (state.status !== "verified" && state.reason !== "NAME_MISMATCH")
-        ) {
-          continue;
-        }
-
-        const nameMismatch = Boolean(firstName && lastName) &&
-          !doesOcrTextMatchName(firstName, lastName, state.extractedText);
-        const reason = nameMismatch ? "NAME_MISMATCH" as const : undefined;
-        const errorMessage = reason
-          ? applicantFullName
-            ? `Name on file doesn't match ${applicantFullName}.`
-            : "Name on file doesn't match your profile name."
-          : null;
-        const status = reason ? "error" as const : "verified" as const;
-        if (
-          state.status === status &&
-          state.reason === reason &&
-          state.errorMessage === errorMessage
-        ) {
-          continue;
-        }
-        next[key] = { ...state, status, reason, errorMessage };
-        changed = true;
-      }
-      return changed ? next : current;
-    });
-
-    if (firstName && lastName) {
-      for (const key of ["birthCertificate", "front", "residency"] as const) {
-        const state = documentVerificationState[key];
-        const slot = OCR_FALLBACK_SLOT_BY_DOCUMENT[key];
-        if (
-          slot &&
-          state.reason === "NAME_MISMATCH" &&
-          state.extractedText &&
-          doesOcrTextMatchName(firstName, lastName, state.extractedText)
-        ) {
-          if (key === "front" || key === "residency") {
-            setOcrValidationState((current) => {
-              const ocrState = current[key];
-              if (ocrState.status !== "error") return current;
-              return {
-                ...current,
-                [key]: {
-                  ...ocrState,
-                  status: ocrState.manualReviewRequired ? "needs_review" : "success",
-                  message: undefined,
-                  errorCode: ocrState.manualReviewRequired ? ocrState.errorCode : undefined,
-                },
-              };
-            });
-          }
-          resetOcrAttemptCount(slot);
-        }
-      }
-    }
-  }, [applicantFullName, documentVerificationState, form.firstName, form.lastName]);
-
-  useEffect(() => {
     if (validationErrorField) {
       const target = document.getElementById(`kk-profile-${validationErrorField}`);
       if (target instanceof HTMLElement) {
@@ -457,9 +365,6 @@ export default function KKProfilingForm({
               .map((key) => [key, parsedDraft[key]]),
           );
           setForm({ ...initialForm, ...restoredDraft });
-          const restoredAttempts = normalizeOcrFallbackAttempts(parsedDraft.attemptsBySlot);
-          attemptsBySlotRef.current = restoredAttempts;
-          setAttemptsBySlot(restoredAttempts);
         }
       }
     } catch (error) {
@@ -475,12 +380,12 @@ export default function KKProfilingForm({
     try {
       window.sessionStorage.setItem(
         KK_PROFILING_DRAFT_KEY,
-        JSON.stringify({ ...form, attemptsBySlot }),
+        JSON.stringify(form),
       );
     } catch (error) {
       console.warn("Unable to save KK profiling draft", error);
     }
-  }, [attemptsBySlot, form, hasLoadedDraft]);
+  }, [form, hasLoadedDraft]);
 
   // Check if user is already approved and redirect
   useEffect(() => {
@@ -808,7 +713,7 @@ export default function KKProfilingForm({
         if (generation !== idHashCheckGenerationRef.current) return;
         if (payload.isDuplicate === true) {
           setIdHashCheckStatus("duplicate");
-          setFrontIdError("This ID was already submitted under another account. Upload your own valid ID.");
+          setFrontIdError("This ID was already used.");
           void saveProfilingFile("front", null).catch((error) =>
             console.warn("Unable to remove duplicate KK profiling document", error),
           );
@@ -848,13 +753,13 @@ export default function KKProfilingForm({
     if (!["NAME_MISMATCH", "INVALID_DOCUMENT", "UNREADABLE"].includes(reason)) {
       return attemptsBySlotRef.current[slot];
     }
-    const nextAttempts = attemptsBySlotRef.current[slot] + 1;
+    const nextAttempts = (attemptsBySlotRef.current[slot] ?? 0) + 1;
     updateOcrAttemptCount(slot, nextAttempts);
     return nextAttempts;
   }
 
   function resetOcrAttemptCount(slot: OcrFallbackSlot) {
-    if (attemptsBySlotRef.current[slot] === 0) return;
+    if (!attemptsBySlotRef.current[slot]) return;
     updateOcrAttemptCount(slot, 0);
   }
 
@@ -866,10 +771,6 @@ export default function KKProfilingForm({
     key: ProfilingDocumentKey,
     state: DocumentVerificationState,
   ) {
-    const slot = OCR_FALLBACK_SLOT_BY_DOCUMENT[key];
-    if (state.status === "verified" && slot) {
-      resetOcrAttemptCount(slot);
-    }
     setDocumentVerificationState((current) => ({ ...current, [key]: state }));
   }
 
@@ -881,7 +782,7 @@ export default function KKProfilingForm({
         : "Name on file doesn't match your profile name.";
     }
     if (state.reason === "UNREADABLE") {
-      return "Text is unclear. Upload a clearer photo or scan.";
+      return "Text is unclear. Upload a clearer file.";
     }
     return state.errorMessage ?? "Please upload a valid document.";
   }
@@ -950,7 +851,7 @@ export default function KKProfilingForm({
     }
 
     if (!idFiles.photo) {
-      return { label: "Profile Picture", message: "Upload a clear 2x2 ID photo." };
+      return { label: "2x2 ID Picture", message: "2x2 ID Picture is required." };
     }
 
     if (!idFiles.birthCertificate) {
@@ -960,7 +861,7 @@ export default function KKProfilingForm({
     if (!areDocumentsReady && !manualReview) {
       return {
         label: "Documents",
-        message: "Complete each document check or submit the ID images for SK Admin verification.",
+        message: "Complete each document check before submitting.",
       };
     }
 
@@ -1072,7 +973,6 @@ export default function KKProfilingForm({
       formData.append(
         "ocrDiagnostics",
         JSON.stringify({
-          failedAttempts: attemptsBySlot,
           documents: {
             front: {
               status: ocrValidationState.front.status,
@@ -1173,8 +1073,8 @@ export default function KKProfilingForm({
           back: { status: "idle", errorMessage: null },
           residency: { status: "idle", errorMessage: null },
         });
-        attemptsBySlotRef.current = EMPTY_OCR_FALLBACK_ATTEMPTS;
-        setAttemptsBySlot(EMPTY_OCR_FALLBACK_ATTEMPTS);
+        attemptsBySlotRef.current = {};
+        setAttemptsBySlot({});
         setOcrValidationState({
           front: { status: "idle", file: null },
           back: { status: "idle", file: null },
@@ -1662,15 +1562,21 @@ export default function KKProfilingForm({
           <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
             <DocumentUploadCard
               cardId="kk-document-photo"
-              title="Profile Picture (2x2)"
+              title="2x2 ID Picture"
               required
               acceptedFormats="JPG/JFIF, PNG, WebP"
               accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
               maxSize={10 * 1024 * 1024}
-              ocrStrategy="none"
+              ocrStrategy="profile-picture"
+              helperText="Formal 1:1 photo printed on your digital form."
               initialFile={idFiles.photo ?? null}
+              attemptCount={attemptsBySlot.profilePicture ?? 0}
               onUpload={(file) => handleIdFileChange("photo", file)}
               onVerificationStateChange={(state) => updateDocumentVerificationState("photo", state)}
+              onFailedOcrAttempt={(reason) =>
+                recordFailedOcrAttempt("profilePicture", reason)
+              }
+              onOcrPass={() => resetOcrAttemptCount("profilePicture")}
             />
             <DocumentUploadCard
               cardId="kk-document-birthCertificate"
@@ -1682,7 +1588,7 @@ export default function KKProfilingForm({
               ocrStrategy="birth-certificate"
               helperText="Used to legally verify the 15-30 age requirement."
               initialFile={idFiles.birthCertificate ?? null}
-              attemptCount={attemptsBySlot.birthCertificate}
+              attemptCount={attemptsBySlot.birthCertificate ?? 0}
               firstName={form.firstName}
               middleInitial={form.middleInitial}
               lastName={form.lastName}
@@ -1691,8 +1597,9 @@ export default function KKProfilingForm({
               onFailedOcrAttempt={(reason) =>
                 recordFailedOcrAttempt("birthCertificate", reason)
               }
+              onOcrPass={() => resetOcrAttemptCount("birthCertificate")}
             />
-            <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex h-[212px] min-h-[212px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-3">
               <div className="mb-2">
                 <h4 className="text-sm font-semibold text-slate-900">
                   <FormFieldLabel required>Valid ID (Front and Back)</FormFieldLabel>
@@ -1712,17 +1619,21 @@ export default function KKProfilingForm({
                   ocrStrategy="validIdFront"
                   compact
                   initialFile={idFiles.front ?? null}
-                  attemptCount={attemptsBySlot.validIdFront}
+                  attemptCount={attemptsBySlot.validIdFront ?? 0}
                   firstName={form.firstName}
                   middleInitial={form.middleInitial}
                   lastName={form.lastName}
                   verificationError={frontVerificationError}
+                  verificationErrorBadge={
+                    idHashCheckStatus === "duplicate" ? "Duplicate ID" : undefined
+                  }
                   onUpload={(file) => handleIdFileChange("front", file)}
                   onOcrStateChange={(state) => updateOcrDocumentState("front", state)}
                   onVerificationStateChange={(state) => updateDocumentVerificationState("front", state)}
                   onFailedOcrAttempt={(reason) =>
                     recordFailedOcrAttempt("validIdFront", reason)
                   }
+                  onOcrPass={() => resetOcrAttemptCount("validIdFront")}
                 />
                 <DocumentUploadCard
                   cardId="kk-document-back"
@@ -1734,7 +1645,7 @@ export default function KKProfilingForm({
                   ocrStrategy="validIdBack"
                   compact
                   initialFile={idFiles.back ?? null}
-                  attemptCount={attemptsBySlot.validIdBack}
+                  attemptCount={attemptsBySlot.validIdBack ?? 0}
                   firstName={form.firstName}
                   middleInitial={form.middleInitial}
                   lastName={form.lastName}
@@ -1744,6 +1655,7 @@ export default function KKProfilingForm({
                   onFailedOcrAttempt={(reason) =>
                     recordFailedOcrAttempt("validIdBack", reason)
                   }
+                  onOcrPass={() => resetOcrAttemptCount("validIdBack")}
                 />
               </div>
               {idHashCheckStatus === "checking" ? (
@@ -1762,7 +1674,7 @@ export default function KKProfilingForm({
               ocrStrategy="residency"
               helperText="Must prove at least 6 months of residency for KK, or 1 year if you plan to apply for SKEAP."
               initialFile={idFiles.residency ?? null}
-              attemptCount={attemptsBySlot.certificateOfResidency}
+              attemptCount={attemptsBySlot.certificateOfResidency ?? 0}
               firstName={form.firstName}
               middleInitial={form.middleInitial}
               lastName={form.lastName}
@@ -1772,6 +1684,7 @@ export default function KKProfilingForm({
               onFailedOcrAttempt={(reason) =>
                 recordFailedOcrAttempt("certificateOfResidency", reason)
               }
+              onOcrPass={() => resetOcrAttemptCount("certificateOfResidency")}
             />
           </div>
 
@@ -1838,18 +1751,6 @@ export default function KKProfilingForm({
         </div>
       )}
       <div className="mt-4 border-t border-slate-200 pt-6">
-        {manualReviewAvailable ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-200/80 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-800"
-          >
-            <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <p>
-              Having trouble verifying a document? You can still submit your application—an SK Admin will review your uploaded files directly.
-            </p>
-          </div>
-        ) : null}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <div className="flex flex-1 flex-col gap-1.5">
             <div className="flex items-start gap-3">
@@ -1897,9 +1798,7 @@ export default function KKProfilingForm({
           >
             {submitting
               ? "Submitting..."
-              : manualReviewAvailable && !isDocumentScanning
-                ? "Submit Anyway"
-                : "Submit"}
+              : "Submit"}
           </button>
         </div>
       </div>

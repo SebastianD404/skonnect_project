@@ -14,14 +14,20 @@ describe("document OCR strategies", () => {
       isValid: false,
       error: "Upload a Barangay Pico Certificate of Residency.",
     });
-    expect(evaluateDocumentOcr("residency", "Certificate of Residency, Barangay Pico", true)).toEqual({
-      isValid: true,
-      error: null,
-    });
+    expect(
+      evaluateDocumentOcr(
+        "residency",
+        "Certificate of Residency, Barangay Pico, La Trinidad. Maria Santos is resident for 6 months.",
+        true,
+      ),
+    ).toEqual({ isValid: true, error: null });
   });
 
   it("checks birth certificate keywords case-insensitively", () => {
-    expect(evaluateDocumentOcr("birth-certificate", "Civil Registry")).toEqual({ isValid: true, error: null });
+    expect(evaluateDocumentOcr("birth-certificate", "PSA Certificate of Live Birth")).toEqual({
+      isValid: true,
+      error: null,
+    });
     expect(evaluateDocumentOcr("birth-certificate", "Certificate of Live Record")).toEqual({
       isValid: false,
       error: "Upload a valid Birth Certificate.",

@@ -1,7 +1,6 @@
 import { doesOcrTextMatchName } from "@/lib/ocrNameVerification";
 import {
   extractResidencyDuration,
-  hasBarangayPicoIssuer,
   MINIMUM_RESIDENCY_MONTHS,
 } from "@/lib/residency-requirement";
 import {
@@ -31,8 +30,15 @@ type DocumentType =
   | "validIdBack"
   | "front_id"
   | "back_id"
+  | "birth_certificate"
+  | "profile_picture"
   | "certificate";
-type NormalizedDocumentType = "front_id" | "back_id" | "certificate";
+type NormalizedDocumentType =
+  | "front_id"
+  | "back_id"
+  | "birth_certificate"
+  | "profile_picture"
+  | "certificate";
 
 type OcrValidationOptions = {
   firstName?: string;
@@ -48,7 +54,7 @@ export type DocumentVerificationFailureReason =
 
 export type ScanResult = {
   success: boolean;
-  status: "success" | "error" | "needs_review";
+  status: "success" | "error" | "needs_review" | "UNREADABLE";
   badgeText: string;
   message: string;
   isValid: boolean;
@@ -80,40 +86,117 @@ const CORE_PATH =
 const LANGUAGE_PATH =
   "https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0_best_int";
 
-const ID_KEYWORDS = [
-  "Republic", "Philippines", "Pilipinas", "Republika", "PhilSys", "Driver", "Passport",
-  "UMID", "Voter", "Postal", "TIN", "SSS", "PRC", "Student", "School", "University",
-  "College", "Campus", "ID No", "ID Number", "Identification", "Identity", "Card",
-  "Name", "Date of Birth", "Birth Date", "Birthdate", "Address", "Contact", "Emergency",
-  "Sex", "Gender", "Male", "Female", "Civil Status", "License", "PHILHEALTH",
-  "Pico", "La Trinidad", "Benguet", "Information", "Signature", "Registrar", "Barangay",
-  "Valid", "Issued", "Specimen",
-];
-const FRONT_ID_TERMS = [
-  "Photo", "Nationality", "Height", "Weight", "License No", "Expiration Date",
-  "Passport", "ID Number", "ID No", "Card Number", "Identification", "Republic",
-  "Philippines", "PhilSys", "Driver", "UMID", "Voter", "Postal", "TIN", "SSS", "PRC",
-  "Student", "College", "University", "School", "Campus",
-];
-const BACK_ID_TERMS = [
-  "ID", "Student", "Identification", "Magnetic Stripe", "Stripe Code", "Restrictions",
-  "Restriction", "Endorsements", "Organ Donor", "Organ Donation", "Barcode", "QR Code",
-  "Emergency", "Contact", "Signature", "Rules", "Address", "Birth Date", "Birthdate",
-  "Registrar", "Barangay", "Valid", "Issued", "No.", "Specimen", "Name", "Card",
+const REQUIRED_ID_DOCUMENT_TERMS = [
+  "Identification",
+  "ID No",
+  "Student ID",
+  "School ID",
+  "Republic of the Philippines",
+  "Driver",
+  "Passport",
+  "National ID",
+  "PhilHealth",
+  "SSS",
+  "UMID",
+  "Voter",
 ];
 const CERTIFICATE_TERMS = [
   "Certificate of Residency", "Barangay Pico", "Pico", "resident", "residing",
   "Certificate", "Residency",
 ];
-const CERTIFICATE_DOCUMENT_TERMS = [
-  "Certificate of Residency", "certificate", "residency", "resident", "residing",
+const SCHOOL_OR_GRADE_TERMS = [
+  "certificate of enrollment",
+  "registrar",
+  "first semester",
+  "second semester",
+  "final grade",
+  "pass grade",
+  "units",
+  "dean",
+  "transcript",
+  "curriculum",
 ];
-const NON_RESIDENCY_CERTIFICATE_TERMS =
-  /\b(?:low[\s-]*income|indigency|indigence|(?:certificate|certification)\s+of\s+(?:enrollment|enrolment|registration|live\s+birth|birth|good\s+moral|employment)|coe|cli)\b/i;
-const RESIDENCY_CERTIFICATE_TITLE =
-  /\b(?:certificate\s+of\s+(?:residency|residence)|(?:residency|residence)\s+certificate|proof\s+of\s+(?:residency|residence))\b/i;
-const BARANGAY_RESIDENCY_STATEMENT =
-  /\b(?:resident|residing|resided|living|lived)\b[\s\S]{0,80}\b(?:barangay|brgy\.?|pico)\b|\b(?:barangay|brgy\.?|pico)\b[\s\S]{0,80}\b(?:resident|residing|resided|living|lived)\b/i;
+const RESIDENCY_TERMS = ["residency", "bonafide resident"];
+const LOCAL_RESIDENCY_INDICATORS = [
+  "barangay",
+  "pico",
+  "punong barangay",
+  "la trinidad",
+];
+const BIRTH_CERTIFICATE_TERMS = [
+  "live birth",
+  "birth certificate",
+  "civil registrar",
+  "statistics authority",
+  "republic of the philippines",
+];
+const BIRTH_CERTIFICATE_BODY_TERMS = [
+  "marriage of parents",
+  "born alive",
+  "attendant",
+  "ob-gyne",
+  "ob gyne",
+  "midwife",
+  "informant",
+  "medical records",
+  "relationship to the child",
+  "maiden name",
+  "place of birth",
+  "date of birth",
+  "legitimate",
+  "illegitimate",
+];
+const BIRTH_CERTIFICATE_DISQUALIFYING_TERMS = [
+  "certificate of residency",
+  "certificate of enrollment",
+  "first semester",
+  "second semester",
+  "final grade",
+  "pass grade",
+  "cash for work",
+  "certificate of indigency",
+  "low income",
+  "student id",
+  "driver license",
+];
+const RESIDENCY_DISQUALIFYING_TERMS = [
+  ...SCHOOL_OR_GRADE_TERMS,
+  "cash for work",
+  "low income",
+  "indigency",
+  "indigence",
+  "certificate of good moral",
+  "certificate of employment",
+  "certificate of registration",
+  "certificate of assistance",
+];
+const ID_DISQUALIFYING_TERMS = [
+  "to whom it may concern",
+  "punong barangay",
+  "certificate of residency",
+];
+const ID_BACK_TERMS = [
+  "emergency",
+  "in case of",
+  "signature",
+  "valid until",
+  "expiry",
+  "address",
+  "blood type",
+  "sss",
+  "tin",
+  "philhealth",
+  "id no",
+  "card",
+];
+const PROFILE_PICTURE_DOCUMENT_TERMS = [
+  "to whom it may concern",
+  "this is to certify",
+  "barangay",
+  "registrar",
+  "semester",
+  "certificate",
+];
 
 type BrowserOcrWorker = Awaited<ReturnType<typeof createBrowserWorker>>;
 
@@ -164,6 +247,30 @@ export function normalizeOcrText(text: string) {
   return normalized.replace(/\b(?:[A-Za-z]\s+){1,}[A-Za-z]\b/g, (word) => word.replace(/\s+/g, ""));
 }
 
+export function normalizeRecognizedText(text: string) {
+  return normalizeOcrText(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function hasAnyPhrase(normalizedText: string, phrases: string[]) {
+  return phrases.some((phrase) => {
+    const normalizedPhrase = normalizeRecognizedText(phrase);
+    return ` ${normalizedText} `.includes(` ${normalizedPhrase} `);
+  });
+}
+
+function hasSchoolOrGradeTerms(normalizedText: string, allowedRegistrarPhrases: string[] = []) {
+  const textWithoutAllowedRegistrarPhrases = allowedRegistrarPhrases.reduce(
+    (remaining, phrase) =>
+      remaining.split(normalizeRecognizedText(phrase)).join(" "),
+    normalizedText,
+  );
+  return hasAnyPhrase(textWithoutAllowedRegistrarPhrases, SCHOOL_OR_GRADE_TERMS);
+}
+
 export function hasBackIdVerificationEvidence(text: string) {
   const normalizedText = normalizeOcrText(text);
   return /\b(?:birth\s*date|birthdate|contact|address|emergency)\b/i.test(normalizedText);
@@ -200,29 +307,10 @@ function invalidResult(
   };
 }
 
-function needsReviewResult(
-  text: string,
-  errorCode: string,
-  message?: string,
-  reason?: DocumentVerificationFailureReason,
-): ScanResult {
+function unreadableResult(text: string, message = UNREADABLE_DOCUMENT_MESSAGE, errorCode = "LOW_CONFIDENCE"): ScanResult {
   return {
-    success: false,
-    status: "needs_review",
-    badgeText: "For Verification",
-    message: message ?? "Upload a clear ID image.",
-    isValid: false,
-    matchedKeywords: [],
-    text,
-    extractedText: text,
-    errorCode,
-    reason: reason ?? (
-      errorCode === "NAME_MISMATCH"
-        ? "NAME_MISMATCH"
-        : errorCode === "UNRECOGNIZED_DOCUMENT"
-          ? "INVALID_DOCUMENT"
-          : undefined
-    ),
+    ...invalidResult("Unreadable File", message, text, errorCode, "UNREADABLE"),
+    status: "UNREADABLE",
   };
 }
 
@@ -232,33 +320,61 @@ export function validateRecognizedText(
   options?: OcrValidationOptions,
 ): ScanResult {
   const normalizedDocumentType = normalizeDocumentType(documentType);
-  const normalizedText = normalizeOcrText(text).trim();
+  const normalizedText = normalizeRecognizedText(text);
+  if (!normalizedText) {
+    return unreadableResult(normalizedText);
+  }
+
+  if (normalizedDocumentType === "profile_picture") {
+    const wordCount = normalizedText.split(" ").filter(Boolean).length;
+    if (
+      wordCount >= 15 ||
+      hasAnyPhrase(normalizedText, PROFILE_PICTURE_DOCUMENT_TERMS)
+    ) {
+      return invalidResult(
+        "Invalid Document",
+        "Upload a 2x2 ID picture, not a document.",
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
+    }
+
+    return {
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "2x2 ID Picture checked.",
+      isValid: true,
+      matchedKeywords: [],
+      text: normalizedText,
+      extractedText: normalizedText,
+    };
+  }
+
   if (normalizedText.length < 10) {
-    return isIdDocument(normalizedDocumentType)
-      ? needsReviewResult(normalizedText, "LOW_CONFIDENCE", undefined, "UNREADABLE")
-      : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, normalizedText, "LOW_CONFIDENCE", "UNREADABLE");
+    return unreadableResult(normalizedText);
   }
 
   if (isIdDocument(normalizedDocumentType)) {
-    const matchedKeywords = findMatches(normalizedText, ID_KEYWORDS);
-    const frontMatches = findMatches(normalizedText, FRONT_ID_TERMS);
-    const backMatches = findMatches(normalizedText, BACK_ID_TERMS);
-    const hasCertificateTerms = findMatches(normalizedText, CERTIFICATE_DOCUMENT_TERMS).length > 0;
-    const hasIdCardAnchor = /\b(?:id|identification|student|card|registrar|barangay)\b/i.test(normalizedText);
-    const hasSchoolIdText =
-      /\b(?:student|college|university|school|campus|id\s*(?:no|number))\b/i.test(normalizedText);
-    const hasBackVerificationEvidence = hasBackIdVerificationEvidence(normalizedText);
-    const hasAcademicOrIdSignal = frontMatches.length > 0 || hasIdCardAnchor;
-    const isClearlyNonIdCertificate =
-      hasCertificateTerms &&
-      !/\b(?:id|identification|student|school|college|university|card)\b/i.test(normalizedText);
-    const isValid = normalizedDocumentType === "front_id"
-      ? hasAcademicOrIdSignal && !isClearlyNonIdCertificate
-      : !isClearlyNonIdCertificate &&
-        (backMatches.length > 0 || hasBackVerificationEvidence || hasIdCardAnchor || hasSchoolIdText);
-
-    if (!isValid) {
-      return needsReviewResult(normalizedText, "UNRECOGNIZED_DOCUMENT", undefined, "INVALID_DOCUMENT");
+    const matchedKeywords = findMatches(
+      normalizedText,
+      normalizedDocumentType === "back_id" ? ID_BACK_TERMS : REQUIRED_ID_DOCUMENT_TERMS,
+    );
+    if (
+      hasAnyPhrase(normalizedText, RESIDENCY_DISQUALIFYING_TERMS) ||
+      hasAnyPhrase(normalizedText, ID_DISQUALIFYING_TERMS) ||
+      matchedKeywords.length === 0
+    ) {
+      return invalidResult(
+        "Unrecognized Document",
+        normalizedDocumentType === "back_id"
+          ? "Upload the back side of a valid ID."
+          : "Upload the front side of a valid ID.",
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
     }
 
     if (
@@ -273,10 +389,11 @@ export function validateRecognizedText(
       );
       if (!nameMatched) {
         return {
-          ...needsReviewResult(
+          ...invalidResult(
+            "Name Mismatch",
+            "ID name must match your profile.",
             normalizedText,
             "NAME_MISMATCH",
-            "ID name must match your profile.",
             "NAME_MISMATCH",
           ),
           nameMatched: false,
@@ -308,16 +425,71 @@ export function validateRecognizedText(
     };
   }
 
+  if (normalizedDocumentType === "birth_certificate") {
+    const birthLabelText = normalizedText.replace(/0/g, "o").replace(/1/g, "i");
+    const headerMatches = findMatches(birthLabelText, BIRTH_CERTIFICATE_TERMS);
+    const matchedBodyTerms = findMatches(birthLabelText, BIRTH_CERTIFICATE_BODY_TERMS);
+    const bodyMatches = matchedBodyTerms.filter((term, index) =>
+      matchedBodyTerms.findIndex(
+        (candidate) => normalizeRecognizedText(candidate) === normalizeRecognizedText(term),
+      ) === index,
+    );
+    const matchedKeywords = [...headerMatches, ...bodyMatches];
+    if (
+      hasAnyPhrase(birthLabelText, BIRTH_CERTIFICATE_DISQUALIFYING_TERMS) ||
+      (headerMatches.length === 0 && bodyMatches.length < 2)
+    ) {
+      return invalidResult(
+        "Unrecognized Document",
+        "Upload a valid Birth Certificate.",
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
+    }
+
+    if (
+      options?.firstName &&
+      options.lastName &&
+      !hasAnyPhrase(normalizedText, [options.firstName, options.lastName])
+    ) {
+      return {
+        ...invalidResult(
+          "Name Mismatch",
+          "Name on file does not match your profile.",
+          normalizedText,
+          "NAME_MISMATCH",
+          "NAME_MISMATCH",
+        ),
+        nameMatched: false,
+      };
+    }
+
+    return {
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "Birth Certificate text verified.",
+      isValid: true,
+      matchedKeywords,
+      text: normalizedText,
+      extractedText: normalizedText,
+      nameMatched: options?.firstName && options.lastName ? true : undefined,
+    };
+  }
+
   const matchedKeywords = findMatches(normalizedText, CERTIFICATE_TERMS);
-  const isNonResidencyCertificate = NON_RESIDENCY_CERTIFICATE_TERMS.test(normalizedText);
-  const hasResidencyEvidence =
-    RESIDENCY_CERTIFICATE_TITLE.test(normalizedText) ||
-    BARANGAY_RESIDENCY_STATEMENT.test(normalizedText);
+  const hasResidencyPhrase = hasAnyPhrase(normalizedText, RESIDENCY_TERMS);
+  const hasBirthRecordTerms = hasAnyPhrase(normalizedText, [
+    "birth certificate",
+    "live birth",
+  ]);
   if (
-    isNonResidencyCertificate ||
-    matchedKeywords.length === 0 ||
-    !hasResidencyEvidence ||
-    !hasBarangayPicoIssuer(normalizedText)
+    hasSchoolOrGradeTerms(normalizedText) ||
+    (hasBirthRecordTerms && !hasResidencyPhrase) ||
+    !hasResidencyPhrase ||
+    !hasAnyPhrase(normalizedText, LOCAL_RESIDENCY_INDICATORS) ||
+    matchedKeywords.length === 0
   ) {
     return invalidResult(
       "Unrecognized Document",
@@ -326,23 +498,6 @@ export function validateRecognizedText(
       "UNRECOGNIZED_DOCUMENT",
       "INVALID_DOCUMENT",
     );
-  }
-
-  if (
-    options?.firstName &&
-    options.lastName &&
-    !doesOcrTextMatchName(options.firstName, options.lastName, normalizedText)
-  ) {
-    return {
-      ...invalidResult(
-        "Name Mismatch",
-        "ID name must match your profile.",
-        normalizedText,
-        "NAME_MISMATCH",
-        "NAME_MISMATCH",
-      ),
-      nameMatched: false,
-    };
   }
 
   const residencyDuration = extractResidencyDuration(normalizedText);
@@ -366,6 +521,23 @@ export function validateRecognizedText(
     );
   }
 
+  if (
+    options?.firstName &&
+    options.lastName &&
+    !doesOcrTextMatchName(options.firstName, options.lastName, normalizedText)
+  ) {
+    return {
+      ...invalidResult(
+        "Name Mismatch",
+        "Name on file does not match your profile.",
+        normalizedText,
+        "NAME_MISMATCH",
+        "NAME_MISMATCH",
+      ),
+      nameMatched: false,
+    };
+  }
+
   return {
     success: true,
     status: "success",
@@ -383,9 +555,14 @@ async function recognizeFile(file: File, isIdScan: boolean) {
   const queuedScan = scanQueue.then(async () => {
     const worker = await getBrowserWorker();
     await worker.setParameters({ tessedit_pageseg_mode: "11" });
+    const isImageFile = file.type.toLowerCase().startsWith("image/") ||
+      /\.(?:jpe?g|jfif|png|webp)$/i.test(file.name);
+    const imageFile = !isIdScan && isImageFile
+      ? await preprocessImageForOcr(file)
+      : file;
     const recognized = isIdScan
-      ? await recognizeIdImage(worker, file)
-      : [await worker.recognize(file)];
+      ? await recognizeIdImage(worker, imageFile)
+      : [await worker.recognize(imageFile)];
     const texts = recognized.map(({ data }) => normalizeOcrText(String(data.text ?? "")).trim()).filter(Boolean);
     return {
       text: texts.join("\n"),
@@ -402,9 +579,95 @@ async function canvasToPng(canvas: HTMLCanvasElement) {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("Could not prepare the ID image for text scanning."));
+      else reject(new Error("Could not prepare the image for text scanning."));
     }, "image/png");
   });
+}
+
+async function preprocessImageForOcr(file: File) {
+  if (typeof createImageBitmap !== "function") return file;
+
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+
+  const scale = bitmap.width < 1400 ? 1.5 : 1;
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  try {
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context || typeof context.getImageData !== "function") return file;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(bitmap, 0, 0, width, height);
+
+    let imageData: ImageData;
+    try {
+      imageData = context.getImageData(0, 0, width, height);
+    } catch {
+      return file;
+    }
+
+    const pixels = imageData.data;
+    const histogram = new Uint32Array(256);
+    for (let index = 0; index < pixels.length; index += 4) {
+      const luminance = Math.round(
+        0.299 * pixels[index] + 0.587 * pixels[index + 1] + 0.114 * pixels[index + 2],
+      );
+      pixels[index] = luminance;
+      pixels[index + 1] = luminance;
+      pixels[index + 2] = luminance;
+      histogram[luminance] += 1;
+    }
+
+    const pixelCount = width * height;
+    const percentile = (fraction: number) => {
+      const target = Math.max(1, Math.ceil(pixelCount * fraction));
+      let total = 0;
+      for (let value = 0; value < histogram.length; value += 1) {
+        total += histogram[value];
+        if (total >= target) return value;
+      }
+      return 255;
+    };
+    const low = percentile(0.02);
+    const high = percentile(0.98);
+    if (high <= low) return file;
+
+    const range = high - low;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const contrast = Math.max(
+        0,
+        Math.min(255, Math.round(((pixels[index] - low) / range) * 255)),
+      );
+      pixels[index] = contrast;
+      pixels[index + 1] = contrast;
+      pixels[index + 2] = contrast;
+    }
+    context.putImageData(imageData, 0, 0);
+
+    let blob: Blob;
+    try {
+      blob = await canvasToPng(canvas);
+    } catch {
+      return file;
+    }
+    return new File([blob], file.name, {
+      type: "image/png",
+      lastModified: file.lastModified,
+    });
+  } finally {
+    bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 async function recognizeIdImage(worker: BrowserOcrWorker, file: File) {
@@ -497,8 +760,8 @@ export async function scanDocument(
   if (isId && file.size > MAX_ID_FILE_SIZE_BYTES) {
     return invalidResult("File Too Large", "File must be 10 MB or smaller.", "", "FILE_TOO_LARGE");
   }
-  if (isId && file.size === 0) {
-    return invalidResult("Invalid Image", "Upload a clear ID image.", "", "INVALID_IMAGE");
+  if (file.size === 0) {
+    return unreadableResult("", UNREADABLE_DOCUMENT_MESSAGE, "INVALID_IMAGE");
   }
   const isJfif = /\.jfif$/i.test(file.name);
   if (
@@ -512,22 +775,16 @@ export async function scanDocument(
   try {
     const { text, confidence } = await recognizeFile(file, isId);
     if (!text.trim()) {
-      return isId
-        ? needsReviewResult("", "LOW_CONFIDENCE", undefined, "UNREADABLE")
-        : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, text, "LOW_CONFIDENCE", "UNREADABLE");
+      return unreadableResult(text);
     }
     const result = validateRecognizedText(normalizedDocumentType, text, options);
     if (isId && confidence < MINIMUM_OCR_CONFIDENCE && result.status === "success") {
-      return needsReviewResult(
-        result.text,
-        "LOW_CONFIDENCE",
-        "The ID image is valid but its text is unclear. An SK Admin will verify it.",
-      );
+      return unreadableResult(result.text, "Text is unclear. Upload a clearer file.");
     }
     return result;
   } catch (error) {
     if (isId && error instanceof InvalidIdImageError) {
-      return invalidResult("Invalid Image", error.message, "", "INVALID_IMAGE");
+      return unreadableResult("", error.message, "INVALID_IMAGE");
     }
     console.error("Browser document scanner failed to initialize or process the file.", error);
     const failedWorker = workerPromise;
@@ -540,12 +797,6 @@ export async function scanDocument(
         console.error("Could not stop the failed browser OCR worker.", cleanupError);
       }
     }
-    return isId
-      ? needsReviewResult(
-          "",
-          "SCANNER_UNAVAILABLE",
-          "This ID could not be checked automatically. An SK Admin will verify it.",
-        )
-      : invalidResult("Scanner Unavailable", SCANNER_UNAVAILABLE_MESSAGE, "", "SCANNER_UNAVAILABLE");
+    return unreadableResult("", SCANNER_UNAVAILABLE_MESSAGE, "SCANNER_UNAVAILABLE");
   }
 }

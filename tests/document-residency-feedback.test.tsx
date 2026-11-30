@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { DocumentUploadCard } from "@/app/components/DocumentOCRValidationExample";
 import { scanDocument } from "@/lib/ocrValidation";
 
-vi.mock("@/lib/ocrValidation", () => ({
+vi.mock("@/lib/ocrValidation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/ocrValidation")>(),
   scanDocument: vi.fn(),
 }));
 
@@ -19,7 +20,7 @@ describe("document upload feedback", () => {
       message,
       isValid: false,
       matchedKeywords: [],
-      text: "Certificate of Residency: 5 months",
+      text: "CERTIFICATE OF RESIDENCY. Barangay Pico, La Trinidad. Maria Santos is a resident for 5 months.",
       errorCode: "RESIDENCY_TOO_SHORT",
     });
     Object.defineProperty(URL, "createObjectURL", {
@@ -58,6 +59,212 @@ describe("document upload feedback", () => {
         expect.objectContaining({ status: "error", errorCode: "RESIDENCY_TOO_SHORT", message }),
       );
     });
+  });
+
+  it("uses the Manual Review badge and helper only on the third failed upload", async () => {
+    const onFailedOcrAttempt = vi.fn(() => 3);
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: false,
+      status: "error",
+      badgeText: "Unrecognized Document",
+      message: "Upload a Barangay Pico Certificate of Residency.",
+      isValid: false,
+      matchedKeywords: [],
+      text: "Easage Pass Grade First Semester",
+      errorCode: "UNRECOGNIZED_DOCUMENT",
+      reason: "INVALID_DOCUMENT",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:grade-sheet"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const { container } = render(
+      <DocumentUploadCard
+        title="Front"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdFront"
+        compact
+        attemptCount={2}
+        onFailedOcrAttempt={onFailedOcrAttempt}
+        onUpload={vi.fn()}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Residency certificate upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["grade sheet"], "grades.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByText("Manual Review")).toBeTruthy();
+    expect(screen.getByText("Saved for manual SK review.")).toBeTruthy();
+    expect(screen.queryByText("For Verification")).toBeNull();
+    expect(screen.queryByText("Attempt 3 of 3")).toBeNull();
+    expect(onFailedOcrAttempt).toHaveBeenCalledWith("INVALID_DOCUMENT");
+  });
+
+  it("uses calm full-width fallback copy instead of the Birth Certificate error", async () => {
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: false,
+      status: "error",
+      badgeText: "Unrecognized Document",
+      message: "Upload a valid Birth Certificate.",
+      isValid: false,
+      matchedKeywords: [],
+      text: "Easage Pass Grade First Semester",
+      errorCode: "UNRECOGNIZED_DOCUMENT",
+      reason: "INVALID_DOCUMENT",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:birth-certificate-fallback"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const { container } = render(
+      <DocumentUploadCard
+        title="Birth Certificate"
+        acceptedFormats="PDF, JPG, PNG"
+        accept="application/pdf,image/jpeg,image/png"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="birth-certificate"
+        attemptCount={2}
+        onFailedOcrAttempt={() => 3}
+        onUpload={vi.fn()}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Birth Certificate upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["grade sheet"], "grades.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByText("Manual Review")).toBeTruthy();
+    expect(
+      screen.getByText("Couldn't auto-verify, but you can still submit for SK review."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Upload a valid Birth Certificate.")).toBeNull();
+  });
+
+  it("clears Manual Review when a new Birth Certificate upload passes OCR", async () => {
+    vi.mocked(scanDocument)
+      .mockResolvedValueOnce({
+        success: false,
+        status: "error",
+        badgeText: "Unrecognized Document",
+        message: "Upload a valid Birth Certificate.",
+        isValid: false,
+        matchedKeywords: [],
+        text: "Easage Pass Grade First Semester",
+        errorCode: "UNRECOGNIZED_DOCUMENT",
+        reason: "INVALID_DOCUMENT",
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        status: "success",
+        badgeText: "Verified",
+        message: "Birth Certificate text verified.",
+        isValid: true,
+        matchedKeywords: ["Certificate of Live Birth"],
+        text: "Certificate of Live Birth. Maria Santos.",
+      });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:birth-certificate-retry"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const onOcrPass = vi.fn();
+    const { container } = render(
+      <DocumentUploadCard
+        title="Birth Certificate"
+        acceptedFormats="PDF, JPG, PNG"
+        accept="application/pdf,image/jpeg,image/png"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="birth-certificate"
+        attemptCount={2}
+        firstName="Maria"
+        lastName="Santos"
+        onFailedOcrAttempt={() => 3}
+        onOcrPass={onOcrPass}
+        onUpload={vi.fn()}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Birth Certificate upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["grade sheet"], "grades.png", { type: "image/png" })] },
+    });
+    expect(await screen.findByText("Manual Review")).toBeTruthy();
+
+    fireEvent.change(input, {
+      target: { files: [new File(["birth certificate"], "birth.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByText("For Verification")).toBeTruthy();
+    expect(screen.queryByText("Manual Review")).toBeNull();
+    expect(screen.queryByText("Upload a valid Birth Certificate.")).toBeNull();
+    expect(onOcrPass).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an invalid grade sheet rejected after applicant-name edits", async () => {
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: false,
+      status: "error",
+      badgeText: "Unrecognized Document",
+      message: "Upload a Barangay Pico Certificate of Residency.",
+      isValid: false,
+      matchedKeywords: [],
+      text: "Easage Pass Grade First Semester",
+      errorCode: "UNRECOGNIZED_DOCUMENT",
+      reason: "INVALID_DOCUMENT",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:grade-sheet-revalidation"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const props = {
+      title: "Certificate of Residency",
+      acceptedFormats: "JPG, PNG, WebP",
+      accept: "image/jpeg,image/png,image/webp",
+      maxSize: 10 * 1024 * 1024,
+      ocrStrategy: "residency" as const,
+      onUpload: vi.fn(),
+    };
+    const { container, rerender } = render(<DocumentUploadCard {...props} />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Residency certificate upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["grade sheet"], "grades.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByText("Invalid Document")).toBeTruthy();
+    rerender(<DocumentUploadCard {...props} firstName="Maria" lastName="Santos" />);
+
+    expect(screen.getByText("Invalid Document")).toBeTruthy();
+    expect(screen.queryByText("For Verification")).toBeNull();
+    expect(screen.queryByText("Manual Review")).toBeNull();
   });
 
   it("keeps a successful ID OCR scan in the For Verification state", async () => {
@@ -110,6 +317,111 @@ describe("document upload feedback", () => {
     expect(container.firstElementChild?.className).not.toContain("border-dashed");
   });
 
+  it("uses short two-line validation feedback in both compact ID side cards", async () => {
+    vi.mocked(scanDocument)
+      .mockResolvedValueOnce({
+        success: false,
+        status: "error",
+        badgeText: "Invalid Document",
+        message: "Upload the front side of a valid ID.",
+        isValid: false,
+        matchedKeywords: [],
+        text: "Easage Pass Grade First Semester",
+        errorCode: "UNRECOGNIZED_DOCUMENT",
+        reason: "INVALID_DOCUMENT",
+      })
+      .mockResolvedValueOnce({
+        success: false,
+        status: "error",
+        badgeText: "Invalid Document",
+        message: "Upload the back side of a valid ID.",
+        isValid: false,
+        matchedKeywords: [],
+        text: "Easage Pass Grade First Semester",
+        errorCode: "UNRECOGNIZED_DOCUMENT",
+        reason: "INVALID_DOCUMENT",
+      });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:invalid-id-side"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const cardProps = {
+      acceptedFormats: "JPG, PNG, WebP",
+      accept: "image/jpeg,image/png,image/webp",
+      maxSize: 10 * 1024 * 1024,
+      compact: true,
+      onUpload: vi.fn(),
+    };
+    const { container } = render(
+      <>
+        <DocumentUploadCard {...cardProps} title="Front" ocrStrategy="validIdFront" />
+        <DocumentUploadCard {...cardProps} title="Back" ocrStrategy="validIdBack" />
+      </>,
+    );
+    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    const file = new File(["grade sheet"], "grades.png", { type: "image/png" });
+    fireEvent.change(inputs[0], { target: { files: [file] } });
+    fireEvent.change(inputs[1], { target: { files: [file] } });
+
+    const frontMessage = await screen.findByText("Use the front of a valid ID.");
+    const backMessage = await screen.findByText("Use the back of a valid ID.");
+    expect(frontMessage.className).toContain("line-clamp-2");
+    expect(frontMessage.className).toContain("text-[11px]");
+    expect(backMessage.className).toContain("line-clamp-2");
+    expect(container.querySelectorAll(".h-32.min-h-32")).toHaveLength(2);
+  });
+
+  it("shows concise duplicate-ID feedback on the compact front card", async () => {
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "ID text verified.",
+      isValid: true,
+      matchedKeywords: ["Identification"],
+      text: "REPUBLIC OF THE PHILIPPINES IDENTIFICATION CARD MARIA SANTOS",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:duplicate-id"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const { container } = render(
+      <DocumentUploadCard
+        title="Front"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdFront"
+        compact
+        verificationError="This ID was already used."
+        verificationErrorBadge="Duplicate ID"
+        onUpload={vi.fn()}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("ID upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["ID"], "duplicate-id.png", { type: "image/png" })] },
+    });
+
+    const helperText = await screen.findByRole("alert");
+    expect(screen.getByText("Duplicate ID")).toBeTruthy();
+    expect(helperText.textContent).toBe("This ID was already used.");
+    expect(helperText.className).toContain("line-clamp-2");
+    expect(helperText.className).not.toContain("truncate");
+  });
+
   it("does not mark an unreadable ID as For Verification", async () => {
     vi.mocked(scanDocument).mockResolvedValue({
       success: false,
@@ -151,14 +463,15 @@ describe("document upload feedback", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Upload the front side of a valid ID.",
+      "Photo is unclear. Try again.",
     );
-    expect(screen.getByText("Invalid Document")).toBeTruthy();
+    expect(screen.getByText("Unreadable File")).toBeTruthy();
     expect(screen.queryByText("For Verification")).toBeNull();
-    expect(onVerificationStateChange).toHaveBeenLastCalledWith({
+    expect(onVerificationStateChange).toHaveBeenLastCalledWith(expect.objectContaining({
       status: "error",
-      errorMessage: "Upload the front side of a valid ID.",
-    });
+      errorMessage: "Text is unclear. Upload a clearer file.",
+      reason: "UNREADABLE",
+    }));
   });
 
   it("shows a concise inline error when ID verification throws", async () => {
@@ -191,9 +504,9 @@ describe("document upload feedback", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not verify ID. Please try again.",
+      "Photo is unclear. Try again.",
     );
-    expect(screen.getByText("Invalid Document")).toBeTruthy();
+    expect(screen.getByText("Unreadable File")).toBeTruthy();
   });
 
   it("shows scanning feedback until OCR finishes", async () => {

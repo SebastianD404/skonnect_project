@@ -145,6 +145,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Invalid OCR fallback document list." }, { status: 400 });
       }
       const allowedFallbackDocuments = new Set([
+        "profilePicture",
         "certificateOfResidency",
         "birthCertificate",
         "validIdFront",
@@ -373,7 +374,7 @@ export async function POST(req: NextRequest) {
     if (duplicateIdDocument) {
       return NextResponse.json(
         {
-          error: "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+          error: "This ID was already used.",
         },
         { status: 409 },
       );
@@ -616,7 +617,7 @@ export async function POST(req: NextRequest) {
     if (err instanceof Error && err.message === "KK_PROFILE_DUPLICATE_ID_DOCUMENT") {
       return NextResponse.json(
         {
-          error: "This ID document has already been submitted under another SKonnect account. Please upload your own valid ID.",
+          error: "This ID was already used.",
         },
         { status: 409 }
       );

@@ -12,22 +12,30 @@ import {
 } from "lucide-react";
 import {
   scanDocument,
+  validateRecognizedText,
   type DocumentVerificationFailureReason,
   type ScanResult,
 } from "@/lib/ocrValidation";
-import { doesOcrTextMatchName } from "@/lib/ocrNameVerification";
 import FormFieldLabel from "@/app/components/FormFieldLabel";
 
 export type DocumentOCRKey = "front" | "back" | "residency";
 export type OcrStrategy =
   | "none"
+  | "profile-picture"
   | "residency"
   | "birth-certificate"
   | "front-id"
   | "back-id"
   | "validIdFront"
   | "validIdBack";
-type ScannerDocumentType = "front_id" | "validIdFront" | "validIdBack" | "certificate";
+type ScannerDocumentType =
+  | "front_id"
+  | "validIdFront"
+  | "validIdBack"
+  | "birth_certificate"
+  | "certificate"
+  | "profile_picture";
+const MANUAL_REVIEW_MESSAGE = "Couldn't auto-verify, but you can still submit for SK review.";
 
 export type DocumentOCRState = {
   status: "idle" | "scanning" | "success" | "needs_review" | "error";
@@ -58,6 +66,7 @@ type DocumentUploadCardProps = {
   ocrStrategy: OcrStrategy;
   helperText?: string;
   verificationError?: string | null;
+  verificationErrorBadge?: string;
   compact?: boolean;
   attemptCount?: number;
   onUpload: (file: File | null) => void;
@@ -68,46 +77,29 @@ type DocumentUploadCardProps = {
   onOcrStateChange?: (state: DocumentOCRState) => void;
   onVerificationStateChange?: (state: DocumentVerificationState) => void;
   onFailedOcrAttempt?: (reason: DocumentVerificationFailureReason) => number;
+  onOcrPass?: () => void;
   cardId?: string;
 };
 
 export function evaluateDocumentOcr(
   strategy: OcrStrategy,
   text: string,
-  scannerIsValid = false,
+  _scannerIsValid = false,
 ) {
-  const normalizedText = text.toLowerCase();
-
-  switch (strategy) {
-    case "residency":
-      return scannerIsValid
-        ? { isValid: true, error: null }
-        : {
-            isValid: false,
-            error: "Upload a Barangay Pico Certificate of Residency.",
-          };
-    case "birth-certificate":
-      return /\b(birth|registry)\b/i.test(normalizedText)
-        ? { isValid: true, error: null }
-        : { isValid: false, error: "Upload a valid Birth Certificate." };
-    case "validIdFront":
-    case "front-id":
-      return scannerIsValid
-        ? { isValid: true, error: null }
-        : { isValid: false, error: "Upload the front side of a valid ID." };
-    case "validIdBack":
-    case "back-id":
-      return scannerIsValid
-        ? { isValid: true, error: null }
-        : { isValid: false, error: "Upload the back side of a valid ID." };
-    case "none":
-      return { isValid: true, error: null };
-  }
+  if (strategy === "none") return { isValid: true, error: null };
+  const documentType = getScannerDocumentType(strategy);
+  if (!documentType) return { isValid: false, error: "Unsupported document type." };
+  const result = validateRecognizedText(documentType, text);
+  return {
+    isValid: result.status === "success" && result.isValid,
+    error: result.status === "success" && result.isValid ? null : result.message,
+  };
 }
 
 function getDocumentErrorMessage(strategy: OcrStrategy, errorCode?: string) {
   if (errorCode === "FILE_TOO_LARGE") return "File must be 10 MB or smaller.";
   if (errorCode === "INVALID_FILE_FORMAT") return "Unsupported file format.";
+  if (strategy === "profile-picture") return "Upload a 2x2 ID picture, not a document.";
   if (strategy === "validIdFront" || strategy === "front-id") {
     return errorCode === "NAME_MISMATCH"
       ? "ID name must match your profile."
@@ -118,7 +110,7 @@ function getDocumentErrorMessage(strategy: OcrStrategy, errorCode?: string) {
   }
   if (strategy === "birth-certificate") return "Upload a valid Birth Certificate.";
   if (strategy === "residency") return "Upload a Barangay Pico Certificate of Residency.";
-  return "Upload a clear 2x2 ID photo.";
+  return "Upload a clear 2x2 ID picture.";
 }
 
 export function getCompactIdErrorMessage(
@@ -139,7 +131,9 @@ function getScannerDocumentType(strategy: OcrStrategy): ScannerDocumentType | nu
     case "residency":
       return "certificate";
     case "birth-certificate":
-      return "front_id";
+      return "birth_certificate";
+    case "profile-picture":
+      return "profile_picture";
     case "none":
       return null;
   }
@@ -217,6 +211,7 @@ export function DocumentUploadCard({
   ocrStrategy,
   helperText,
   verificationError,
+  verificationErrorBadge,
   compact = false,
   attemptCount = 0,
   onUpload,
@@ -227,11 +222,13 @@ export function DocumentUploadCard({
   onOcrStateChange,
   onVerificationStateChange,
   onFailedOcrAttempt,
+  onOcrPass,
   cardId,
 }: DocumentUploadCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const generationRef = useRef(0);
+  const lastNameValidationKeyRef = useRef<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [ocrStatus, setOcrStatus] = useState<DocumentOCRState>({
@@ -242,9 +239,12 @@ export function DocumentUploadCard({
     status: "idle",
     errorMessage: null,
   });
-  const displayedVerificationState: DocumentVerificationState = verificationError
-    ? { status: "error", errorMessage: verificationError, extractedText: ocrStatus.text }
-    : verificationState;
+  const displayedVerificationState: DocumentVerificationState =
+    verificationState.status === "manual_review_fallback"
+      ? verificationState
+      : verificationError
+        ? { status: "error", errorMessage: verificationError, extractedText: ocrStatus.text }
+        : verificationState;
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const previewUrl = useMemo(
     () => selectedFile ? URL.createObjectURL(selectedFile) : null,
@@ -313,6 +313,7 @@ export function DocumentUploadCard({
     }
 
     const shouldRunOcr =
+      ocrStrategy === "profile-picture" ||
       ocrStrategy === "birth-certificate" ||
       ocrStrategy === "residency" ||
       ocrStrategy === "front-id" ||
@@ -331,12 +332,9 @@ export function DocumentUploadCard({
         : attemptCount;
       const manualReviewFallback = nextAttemptNumber >= 3;
       const errorMessage = getDocumentErrorMessage(ocrStrategy);
-      const message = manualReviewFallback
-        ? "Auto-check couldn't verify after 3 tries. Attached for manual SK review."
-        : errorMessage;
       publishOcrState({
         status: manualReviewFallback ? "needs_review" : "error",
-        message,
+        message: manualReviewFallback ? MANUAL_REVIEW_MESSAGE : errorMessage,
         badgeText: manualReviewFallback ? "Manual Review" : undefined,
         manualReviewRequired: manualReviewFallback,
         file,
@@ -369,19 +367,21 @@ export function DocumentUploadCard({
         return;
       }
       const result: ScanResult = file.type === "application/pdf" && ocrStrategy === "birth-certificate"
-        ? {
-            success: true,
-            text: await scanBirthCertificatePdf(file),
-            status: "success" as const,
-            isValid: true,
-            matchedKeywords: [],
-            badgeText: "Text extracted",
-            message: "",
-            errorCode: undefined,
-            parsedDates: undefined,
-            birthdateMatched: undefined,
-          }
-        : await scanDocument(file, scannerType);
+        ? validateRecognizedText(
+            "birth_certificate",
+            await scanBirthCertificatePdf(file),
+            { firstName, lastName },
+          )
+        : await scanDocument(
+            file,
+            scannerType,
+            ocrStrategy === "residency" ||
+              ocrStrategy === "birth-certificate" ||
+              ocrStrategy === "validIdFront" ||
+              ocrStrategy === "front-id"
+              ? { firstName, lastName }
+              : undefined,
+          );
       if (generation !== generationRef.current) return;
 
       const isIdStrategy =
@@ -389,53 +389,30 @@ export function DocumentUploadCard({
         ocrStrategy === "validIdBack" ||
         ocrStrategy === "front-id" ||
         ocrStrategy === "back-id";
-      const evaluation = ocrStrategy === "residency" || isIdStrategy
-        ? null
-        : evaluateDocumentOcr(
-            ocrStrategy,
-            result.text,
-            result.status === "success" && result.isValid,
-          );
       const extractedText = result.extractedText ?? result.text;
-      const isReadable = extractedText.trim().length >= 10 &&
-        result.reason !== "UNREADABLE";
-      const requiresManualReview =
-        isIdStrategy &&
-        result.status === "needs_review" &&
-        result.errorCode === "LOW_CONFIDENCE" &&
-        isReadable;
-      const documentTypeIsValid = isReadable && (
-        evaluation?.isValid ??
-        ((result.status === "success" && result.isValid) || requiresManualReview)
-      );
-      const shouldCheckName =
-        ocrStrategy === "residency" ||
-        ocrStrategy === "birth-certificate" ||
-        ocrStrategy === "validIdFront" ||
-        ocrStrategy === "front-id";
-      const hasApplicantName = Boolean(firstName?.trim() && lastName?.trim());
-      const nameMismatch = documentTypeIsValid &&
-        shouldCheckName &&
-        hasApplicantName &&
-        !doesOcrTextMatchName(firstName ?? "", lastName ?? "", extractedText);
-      const reason: DocumentVerificationFailureReason | undefined = !isReadable
-        ? "UNREADABLE"
-        : evaluation
-          ? evaluation.isValid ? undefined : "INVALID_DOCUMENT"
-          : result.reason ?? (documentTypeIsValid ? undefined : "INVALID_DOCUMENT");
-      const failureReason = nameMismatch ? "NAME_MISMATCH" : reason;
-      const isValid = documentTypeIsValid && !nameMismatch;
+      const isReadable = (ocrStrategy === "profile-picture"
+        ? Boolean(extractedText.trim())
+        : extractedText.trim().length >= 10) &&
+        result.reason !== "UNREADABLE" &&
+        result.errorCode !== "LOW_CONFIDENCE" &&
+        result.errorCode !== "SCANNER_UNAVAILABLE";
+      const isValid = isReadable && result.status === "success" && result.isValid;
+      const failureReason: DocumentVerificationFailureReason | undefined = isValid
+        ? undefined
+        : !isReadable
+          ? "UNREADABLE"
+          : result.reason ?? "INVALID_DOCUMENT";
       const applicantName = [firstName, middleInitial, lastName]
         .map((name) => name?.trim())
         .filter(Boolean)
         .join(" ");
       const errorMessage = failureReason === "UNREADABLE"
-        ? "Text is unclear. Upload a clearer photo or scan."
+        ? "Text is unclear. Upload a clearer file."
         : failureReason === "NAME_MISMATCH"
           ? applicantName
             ? `Name on file doesn't match ${applicantName}.`
             : "Name on file doesn't match your profile name."
-          : evaluation?.error ?? getDocumentErrorMessage(ocrStrategy, result.errorCode);
+          : result.message || getDocumentErrorMessage(ocrStrategy, result.errorCode);
       const nextAttemptNumber = failureReason
         ? countFailure
           ? onFailedOcrAttempt?.(failureReason) ?? attemptCount + 1
@@ -445,8 +422,7 @@ export function DocumentUploadCard({
         failureReason && nextAttemptNumber !== undefined && nextAttemptNumber >= 3,
       );
       const accepted = isValid || manualReviewFallback;
-      const fallbackMessage =
-        "Auto-check couldn't verify after 3 tries. Attached for manual SK review.";
+      if (isValid) onOcrPass?.();
       const state: DocumentOCRState = {
         status: manualReviewFallback ? "needs_review" : isValid ? "success" : "error",
         badgeText: manualReviewFallback
@@ -456,11 +432,10 @@ export function DocumentUploadCard({
             : isValid
               ? result.badgeText
               : undefined,
-        message: manualReviewFallback ? fallbackMessage : isValid ? result.message : errorMessage,
-        errorCode: evaluation?.error ? "DOCUMENT_STRATEGY_FAILED" : result.errorCode,
-        manualReviewRequired:
-          manualReviewFallback || (isIdStrategy && result.status === "needs_review"),
-        text: result.text,
+        message: manualReviewFallback ? MANUAL_REVIEW_MESSAGE : isValid ? result.message : errorMessage,
+        errorCode: result.errorCode,
+        manualReviewRequired: manualReviewFallback,
+        text: extractedText,
         parsedDates: result.parsedDates,
         birthdateMatched: result.birthdateMatched,
         file,
@@ -485,24 +460,15 @@ export function DocumentUploadCard({
             });
     } catch {
       if (generation !== generationRef.current) return;
-      const isIdStrategy =
-        ocrStrategy === "validIdFront" ||
-        ocrStrategy === "validIdBack" ||
-        ocrStrategy === "front-id" ||
-        ocrStrategy === "back-id";
-      const errorMessage = isIdStrategy
-        ? "Could not verify ID. Please try again."
-        : getDocumentErrorMessage(ocrStrategy, "SCANNER_UNAVAILABLE");
+      const errorMessage = "Text is unclear. Upload a clearer file.";
       const reason: DocumentVerificationFailureReason = "UNREADABLE";
       const nextAttemptNumber = countFailure
         ? onFailedOcrAttempt?.(reason) ?? attemptCount + 1
         : attemptCount;
       const manualReviewFallback = nextAttemptNumber >= 3;
-      const fallbackMessage =
-        "Auto-check couldn't verify after 3 tries. Attached for manual SK review.";
       publishOcrState({
         status: manualReviewFallback ? "needs_review" : "error",
-        message: manualReviewFallback ? fallbackMessage : errorMessage,
+        message: manualReviewFallback ? MANUAL_REVIEW_MESSAGE : errorMessage,
         badgeText: manualReviewFallback ? "Manual Review" : undefined,
         errorCode: "SCANNER_UNAVAILABLE",
         manualReviewRequired: manualReviewFallback,
@@ -518,13 +484,13 @@ export function DocumentUploadCard({
           }
         : {
             status: "error",
-            errorMessage: "Text is unclear. Upload a clearer photo or scan.",
+            errorMessage: "Text is unclear. Upload a clearer file.",
             reason,
             extractedText: "",
             attemptNumber: nextAttemptNumber,
           });
     }
-  }, [accept, acceptedFormats, attemptCount, compact, firstName, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onUpload, publishOcrState, publishVerificationState]);
+  }, [accept, acceptedFormats, attemptCount, compact, firstName, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onOcrPass, onUpload, publishOcrState, publishVerificationState]);
 
   useEffect(() => {
     if (initialFile === null && selectedFile) {
@@ -543,6 +509,117 @@ export function DocumentUploadCard({
     }
   }, [initialFile, processFile, publishOcrState, publishVerificationState, selectedFile]);
 
+  useEffect(() => {
+    const scannerType = getScannerDocumentType(ocrStrategy);
+    if (
+      !selectedFile ||
+      !scannerType ||
+      verificationState.status === "scanning" ||
+      !ocrStatus.text?.trim()
+    ) {
+      return;
+    }
+
+    const nameKey = [
+      firstName?.trim() ?? "",
+      middleInitial?.trim() ?? "",
+      lastName?.trim() ?? "",
+    ].join("\u0000");
+    const validationKey = `${nameKey}\u0000${ocrStatus.errorCode ?? ""}\u0000${ocrStatus.text}`;
+    if (lastNameValidationKeyRef.current === validationKey) return;
+    lastNameValidationKeyRef.current = validationKey;
+
+    const scannerCouldNotRead =
+      ocrStatus.errorCode === "LOW_CONFIDENCE" ||
+      ocrStatus.errorCode === "SCANNER_UNAVAILABLE";
+    const result = scannerCouldNotRead
+      ? null
+      : validateRecognizedText(
+          scannerType,
+          ocrStatus.text,
+          ocrStrategy === "residency" ||
+            ocrStrategy === "birth-certificate" ||
+            ocrStrategy === "validIdFront" ||
+            ocrStrategy === "front-id"
+            ? { firstName, lastName }
+            : undefined,
+        );
+    const isValid = result?.status === "success" && result.isValid;
+    const reason: DocumentVerificationFailureReason | undefined = isValid
+      ? undefined
+      : scannerCouldNotRead
+        ? "UNREADABLE"
+        : result?.reason ?? "INVALID_DOCUMENT";
+    const applicantName = [firstName, middleInitial, lastName]
+      .map((name) => name?.trim())
+      .filter(Boolean)
+      .join(" ");
+    const errorMessage = reason === "UNREADABLE"
+      ? "Text is unclear. Upload a clearer file."
+      : reason === "NAME_MISMATCH"
+        ? applicantName
+          ? `Name on file doesn't match ${applicantName}.`
+          : "Name on file doesn't match your profile name."
+        : result?.message ?? getDocumentErrorMessage(ocrStrategy, ocrStatus.errorCode);
+    const currentAttemptNumber = Math.max(
+      attemptCount,
+      verificationState.attemptNumber ?? 0,
+    );
+    const manualReviewFallback = !isValid && currentAttemptNumber >= 3;
+    const isIdStrategy =
+      ocrStrategy === "validIdFront" ||
+      ocrStrategy === "validIdBack" ||
+      ocrStrategy === "front-id" ||
+      ocrStrategy === "back-id";
+
+    publishOcrState({
+      ...ocrStatus,
+      status: manualReviewFallback ? "needs_review" : isValid ? "success" : "error",
+      badgeText: manualReviewFallback
+        ? "Manual Review"
+        : isValid && isIdStrategy
+          ? "For Verification"
+          : isValid
+            ? result?.badgeText
+            : undefined,
+      message: manualReviewFallback ? MANUAL_REVIEW_MESSAGE : isValid ? result?.message : errorMessage,
+      manualReviewRequired: manualReviewFallback,
+    });
+    publishVerificationState(manualReviewFallback
+      ? {
+          status: "manual_review_fallback",
+          errorMessage: null,
+          reason,
+          extractedText: ocrStatus.text,
+          attemptNumber: currentAttemptNumber,
+        }
+      : isValid
+        ? {
+            status: "verified",
+            errorMessage: null,
+            extractedText: ocrStatus.text,
+          }
+        : {
+            status: "error",
+            errorMessage,
+            reason,
+            extractedText: ocrStatus.text,
+            attemptNumber: currentAttemptNumber,
+          });
+  }, [
+    attemptCount,
+    firstName,
+    lastName,
+    middleInitial,
+    ocrStatus,
+    ocrStrategy,
+    publishOcrState,
+    publishVerificationState,
+    selectedFile,
+    verificationState.attemptNumber,
+    verificationState.status,
+  ]);
+
   function removeFile(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
@@ -553,30 +630,57 @@ export function DocumentUploadCard({
   const isPdf = selectedFile?.type === "application/pdf";
   const displayFileName = selectedFile?.name.replace(/\.[^.]+$/, "") || selectedFile?.name;
   const hasImageBackground = Boolean(selectedFile && !isPdf && previewUrl);
+  const isProfilePicturePreview =
+    ocrStrategy === "profile-picture" && hasImageBackground;
   const applicantName = [firstName, middleInitial, lastName]
     .map((name) => name?.trim())
     .filter(Boolean)
     .join(" ");
-  const hasAttemptFeedback = displayedVerificationState.status === "manual_review_fallback" ||
-    (displayedVerificationState.status === "error" &&
-      displayedVerificationState.attemptNumber !== undefined &&
-      displayedVerificationState.attemptNumber > 0);
   const verificationErrorMessage =
     displayedVerificationState.reason === "NAME_MISMATCH"
       ? applicantName
         ? `Name on file doesn't match ${applicantName}.`
         : "Name on file doesn't match your profile name."
       : displayedVerificationState.reason === "UNREADABLE"
-        ? "Text is unclear. Upload a clearer photo or scan."
+        ? "Text is unclear. Upload a clearer file."
         : displayedVerificationState.errorMessage ??
           getDocumentErrorMessage(ocrStrategy, ocrStatus.errorCode);
+  const isCompactIdCard = compact &&
+    (ocrStrategy === "validIdFront" ||
+      ocrStrategy === "validIdBack" ||
+      ocrStrategy === "front-id" ||
+      ocrStrategy === "back-id");
+  const compactIdFeedbackMessage =
+    displayedVerificationState.status === "manual_review_fallback"
+      ? "Saved for manual SK review."
+      : displayedVerificationState.reason === "NAME_MISMATCH"
+        ? "Name doesn't match your profile."
+        : displayedVerificationState.reason === "UNREADABLE"
+          ? "Photo is unclear. Try again."
+          : displayedVerificationState.reason === "INVALID_DOCUMENT"
+            ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
+              ? "Use the back of a valid ID."
+              : "Use the front of a valid ID."
+            : verificationErrorMessage;
+  const feedbackMessage = isCompactIdCard
+    ? compactIdFeedbackMessage
+    : displayedVerificationState.status === "manual_review_fallback"
+      ? MANUAL_REVIEW_MESSAGE
+      : verificationErrorMessage;
+  const feedbackTextClass = isCompactIdCard
+    ? "max-w-full px-2 text-center text-[11px] font-medium leading-tight text-white line-clamp-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
+    : "line-clamp-1 max-w-full text-xs font-medium leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]";
   const cardHeightClass = compact
-    ? hasAttemptFeedback ? "min-h-40" : "min-h-32"
-    : hasAttemptFeedback ? "min-h-56" : "min-h-52";
+    ? "h-32 min-h-32"
+    : "h-[212px] min-h-[212px]";
   const dropzoneStateClasses = selectedFile
     ? `${displayedVerificationState.status === "scanning"
         ? "border-2 border-sky-400 animate-pulse"
-        : "border border-slate-200"} ${hasImageBackground ? "bg-cover bg-center bg-no-repeat" : "bg-slate-700"}`
+        : "border border-slate-200"} ${hasImageBackground
+          ? isProfilePicturePreview
+            ? "bg-transparent"
+            : "bg-cover bg-center bg-no-repeat"
+          : "bg-slate-700"}`
     : isDragging
       ? "border-2 border-dashed border-[var(--primary)] bg-slate-50 hover:border-[var(--primary)]"
       : "border-2 border-dashed border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50";
@@ -606,8 +710,19 @@ export function DocumentUploadCard({
           if (file) void processFile(file);
         }}
         className={`group relative flex ${cardHeightClass} flex-col items-center justify-center overflow-hidden rounded-xl text-center transition-colors duration-200 ${dropzoneStateClasses}`}
-        style={hasImageBackground && previewUrl ? { backgroundImage: `url("${previewUrl}")` } : undefined}
+        style={hasImageBackground && previewUrl && !isProfilePicturePreview
+          ? { backgroundImage: `url("${previewUrl}")` }
+          : undefined}
       >
+        {isProfilePicturePreview && previewUrl ? (
+          <Image
+            src={previewUrl}
+            alt=""
+            fill
+            unoptimized
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center"
+          />
+        ) : null}
         <input
           ref={inputRef}
           id={inputId}
@@ -628,9 +743,7 @@ export function DocumentUploadCard({
               type="button"
               onClick={() => setIsPreviewOpen(true)}
               aria-label={`Preview ${title}: ${selectedFile.name}`}
-              className={`flex w-full flex-1 cursor-zoom-in flex-col items-center justify-center text-center outline-none transition-all duration-150 ease-out active:scale-[0.99] focus:outline-none focus:ring-0 ${
-                compact ? "gap-1 px-2.5 py-4" : "px-3 py-5"
-              } text-white`}
+              className={`flex w-full flex-1 cursor-zoom-in flex-col items-center justify-center gap-1.5 ${compact ? "px-3" : "px-4"} text-center text-white outline-none transition-all duration-150 ease-out active:scale-[0.99] focus:outline-none focus:ring-0`}
             >
               {isPdf ? <FileText className={`mb-1 text-white ${compact ? "h-4 w-4" : "h-6 w-6"}`} aria-hidden="true" /> : null}
               <FormFieldLabel required={required} className={`font-semibold leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] ${compact ? "text-xs" : "text-sm"}`}>
@@ -652,33 +765,31 @@ export function DocumentUploadCard({
                   {ocrStrategy === "none" ? "Checking photo..." : "Scanning document..."}
                 </span>
               ) : null}
+              {displayedVerificationState.status === "verified" ? (
+                <span
+                  title="This file still requires in-person verification at the barangay."
+                  className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D5C] shadow-sm"
+                >
+                  <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
+                  For Verification
+                </span>
+              ) : null}
               {displayedVerificationState.status === "manual_review_fallback" ? (
                 <>
                   <span
                     role="status"
-                    className={`inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-800 ${compact ? "text-[9px]" : "mt-1 text-[10px]"}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
                   >
                     <Clock3 className="h-3 w-3" aria-hidden="true" />
                     Manual Review
                   </span>
                   <p
                     role="status"
-                    className={compact
-                      ? "mt-2 max-w-[92%] text-center text-[10px] font-medium leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
-                      : "mt-2 max-w-[88%] text-center text-xs font-medium leading-relaxed text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"}
+                    className={feedbackTextClass}
                   >
-                    Auto-check couldn&apos;t verify after 3 tries. Attached for manual SK review.
+                    {feedbackMessage}
                   </p>
                 </>
-              ) : null}
-              {displayedVerificationState.status === "verified" ? (
-                <span
-                  title="This file still requires in-person verification at the barangay."
-                  className={`inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 font-semibold text-[#0F3D5C] shadow-sm ${compact ? "px-2 py-0.5 text-[9px]" : "mt-1 px-2 py-0.5 text-[10px]"}`}
-                >
-                  <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
-                  For Verification
-                </span>
               ) : null}
               {displayedVerificationState.status === "error" ? (
                 <>
@@ -687,33 +798,18 @@ export function DocumentUploadCard({
                     className={`inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 ${compact ? "text-[9px]" : "mt-1 text-[10px]"}`}
                   >
                     <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    {displayedVerificationState.reason === "NAME_MISMATCH"
+                    {verificationErrorBadge ?? (displayedVerificationState.reason === "NAME_MISMATCH"
                       ? "Name Mismatch"
                       : displayedVerificationState.reason === "UNREADABLE"
                         ? "Unreadable File"
-                        : "Invalid Document"}
+                        : "Invalid Document")}
                   </span>
                   <p
                     role="alert"
-                    className={compact
-                      ? "mt-2 max-w-[92%] line-clamp-2 text-center text-[11px] font-medium leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
-                      : "mt-3 max-w-[88%] line-clamp-2 text-center text-xs font-medium leading-relaxed text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"}
+                    className={feedbackTextClass}
                   >
-                    {verificationErrorMessage}
+                    {feedbackMessage}
                   </p>
-                  {displayedVerificationState.attemptNumber === 1 ||
-                  displayedVerificationState.attemptNumber === 2 ? (
-                    <p
-                      role="status"
-                      className={compact
-                        ? "mt-1 max-w-[92%] text-center text-[9px] font-medium leading-tight text-amber-100 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
-                        : "mt-1 max-w-[88%] text-center text-[10px] font-medium leading-tight text-amber-100 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"}
-                    >
-                      {displayedVerificationState.attemptNumber === 1
-                        ? "Attempt 1 of 3 — please check the file and try again."
-                        : "Attempt 2 of 3 — if your next upload isn't auto-verified, we'll attach it for manual SK review."}
-                    </p>
-                  ) : null}
                 </>
               ) : null}
             </button>
@@ -722,9 +818,9 @@ export function DocumentUploadCard({
               onClick={removeFile}
               aria-label={`Remove ${title}`}
               title={`Remove ${title}`}
-              className={`absolute right-2 top-2 z-20 inline-flex items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-sm transition-colors hover:bg-white hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500 ${compact ? "h-6 w-6" : "h-7 w-7"}`}
+              className="absolute right-2 top-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-sm transition-colors hover:bg-white hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
             >
-              <X className={compact ? "h-3.5 w-3.5" : "h-4 w-4"} aria-hidden="true" />
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         ) : (

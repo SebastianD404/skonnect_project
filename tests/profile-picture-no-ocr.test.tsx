@@ -27,7 +27,7 @@ describe("KK profile picture uploads", () => {
     });
     const { container } = render(
       <DocumentUploadCard
-        title="Profile Picture (2x2)"
+        title="2x2 ID Picture"
         acceptedFormats="JPG/JFIF, PNG, WebP"
         accept="image/jpeg,image/jfif,.jfif,image/png,image/webp"
         maxSize={10 * 1024 * 1024}
