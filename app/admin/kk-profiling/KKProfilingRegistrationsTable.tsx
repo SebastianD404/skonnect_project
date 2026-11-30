@@ -13,7 +13,6 @@ import { useAdminSearch } from "../AdminSearchContext";
 import AdminExportButton from "../AdminExportButton";
 import { formatDate } from "@/lib/utils";
 import { DEFAULT_ADMIN_TABLE_PAGE_SIZE, normalizeAdminTablePageSize } from "@/lib/admin-pagination";
-import { isKKProfilingManualReview } from "@/lib/kk-profiling-review";
 import type { KKMemberArchiveReasonOption } from "@/lib/kk-member-archive";
 import { useKKProfilingTableSearch } from "./KKProfilingTableSearch";
 import { useRegistryMembersSearchStatus } from "../registry/RegistryMembersSearchStatus";
@@ -40,21 +39,16 @@ function rowsForStatus(registrations: KKProfilingRegistration[], statusLabel?: s
 }
 
 function getRegistrationStatus(registration: KKProfilingRegistration) {
-  return registration.reviewStatus?.trim() || registration.status?.trim() || "Pending";
+  return registration.reviewStatus?.trim() || "Pending";
 }
 
 function isPendingQueueRegistration(registration: KKProfilingRegistration) {
   const status = getRegistrationStatus(registration).trim().toLowerCase().replace(/_/g, " ");
-  return (
-    ["pending", "pending review", "manual review", "under review"].includes(status) ||
-    registration.requiresManualReview === true ||
-    registration.needsManualReview === true ||
-    isKKProfilingManualReview(registration.reviewNotes)
-  );
+  return ["pending", "pending application", "pending review", "manual review", "under review"].includes(status);
 }
 
 function getRegistrationStatusLabel(registration: KKProfilingRegistration) {
-  return isPendingQueueRegistration(registration) ? "Pending" : getRegistrationStatus(registration);
+  return getRegistrationStatus(registration);
 }
 
 function getArchiveNotificationMessage(
@@ -155,6 +149,7 @@ export function KKProfilingRegistrationsTable({
   const [tableQuery, setTableQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [archiveSuccessMessage, setArchiveSuccessMessage] = useState<string | null>(null);
+  const [reviewSuccessMessage, setReviewSuccessMessage] = useState<string | null>(null);
   const { searchQuery } = useAdminSearch();
   const pageSearch = useKKProfilingTableSearch();
   const registrySearchStatus = useRegistryMembersSearchStatus();
@@ -281,7 +276,12 @@ export function KKProfilingRegistrationsTable({
     }));
   };
 
-  const handleStatusUpdate = (status: "Approved" | "Returned" | "Rejected" | "For Physical CTC", registrationId: string) => {
+  const handleStatusUpdate = (
+    status: "Approved" | "Returned" | "Rejected" | "For Physical CTC",
+    registrationId: string,
+    successMessage?: string,
+  ) => {
+    if (successMessage) setReviewSuccessMessage(successMessage);
     const params = new URLSearchParams(searchParams.toString());
     params.set(
       "status",
@@ -300,11 +300,19 @@ export function KKProfilingRegistrationsTable({
       params.set("focus", registrationId);
     }
     router.push(`/admin/kk-profiling?${params.toString()}`, { scroll: false });
+    router.refresh();
   };
 
   return (
     <div className="space-y-4">
       {error ? <FloatingFeedback message={error} type="error" onDismiss={() => setError(null)} /> : null}
+      {reviewSuccessMessage ? (
+        <FloatingFeedback
+          message={reviewSuccessMessage}
+          type="success"
+          onDismiss={() => setReviewSuccessMessage(null)}
+        />
+      ) : null}
       {archiveSuccessMessage ? (
         <div
           role="status"
@@ -619,7 +627,7 @@ export function KKProfilingRegistrationsTable({
                         </span>
                       ) : isPendingQueueRegistration(registration) ? (
                         <span className="inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                          Pending
+                          {getRegistrationStatusLabel(registration)}
                         </span>
                       ) : (
                         <span className="capitalize text-slate-700">{getRegistrationStatusLabel(registration)}</span>

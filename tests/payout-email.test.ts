@@ -10,14 +10,14 @@ describe("payout disbursement email", () => {
       confirmationUrl: "https://skonnect.example/login?next=%2Fgrantee%2Fpayouts",
     });
 
-    expect(html).toContain("max-width:448px");
+    expect(html).toContain("max-width:560px");
     expect(html).toContain("background:#f8fafc");
     expect(html).toContain("Academic year");
     expect(html).toContain(">2026-2027</p>");
     expect(html).toContain("Semester");
     expect(html).toContain(">First Semester</p>");
     expect(html).toContain("₱5,000.00");
-    expect(html).toContain("Sign In to Confirm Receipt");
+    expect(html).toContain("Sign in to confirm receipt");
     expect(html).toContain('href="https://skonnect.example/login?next=%2Fgrantee%2Fpayouts"');
   });
 

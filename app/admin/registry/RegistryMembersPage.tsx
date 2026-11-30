@@ -67,7 +67,7 @@ export default async function RegistryMembersPage({
   const hasRequiredProfileColumns = (
     await Promise.all(requiredProfileColumns.map((column) => hasProfilingRegistrationColumn(column)))
   ).every(Boolean);
-  const hasArchivedAtColumn = await hasProfilingRegistrationColumn("archivedAt");
+  const hasArchivedAtColumn = await hasProfilingRegistrationColumn("archived_at");
   const filterConditions: Prisma.Sql[] = [];
   if (profileSearch) {
     const escapedSearch = profileSearch.replace(/[\\%_]/g, "\\$&");

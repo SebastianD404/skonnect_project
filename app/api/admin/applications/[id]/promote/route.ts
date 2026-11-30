@@ -102,6 +102,7 @@ export async function POST(
           status: true,
           submittedAt: true,
           waitlistOfferStatus: true,
+          waitlistOfferedAt: true,
           waitlistOfferExpiresAt: true,
           dateOfBirth: true,
           physicalDocumentsConfirmed: true,
@@ -141,33 +142,35 @@ export async function POST(
       }
       const cycleState = await getSkeapWaitlistCycleState(cycle, tx);
       if (cycleState.isClosed) throw new Error("SKEAP_CYCLE_CLOSED");
-      if (
-        (application.waitlistOfferStatus !== "OFFERED" &&
-          application.waitlistOfferStatus !== "EXPIRED") ||
-        !application.waitlistOfferExpiresAt
-      ) {
-        throw new Error("SLOT_OFFER_NOT_ACTIVE");
-      }
-      const manualOfferNotification = await tx.notification.findMany({
-        where: {
-          userId: application.userId,
-          sourceKey: `skeap-waitlist-offer:${application.id}:${application.waitlistOfferExpiresAt.toISOString()}`,
-        },
-        select: { message: true },
-        take: 1,
-      });
-      if (!manualOfferNotification.some(
+      const hasPendingOfferRecord =
+        (application.waitlistOfferStatus === "OFFERED" ||
+          application.waitlistOfferStatus === "EXPIRED") &&
+        application.waitlistOfferExpiresAt !== null;
+      const pendingOfferSourceKey = hasPendingOfferRecord
+        ? `skeap-waitlist-offer:${application.id}:${application.waitlistOfferExpiresAt?.toISOString()}`
+        : null;
+      const pendingOfferNotifications = pendingOfferSourceKey
+        ? await tx.notification.findMany({
+            where: {
+              userId: application.userId,
+              sourceKey: pendingOfferSourceKey,
+            },
+            select: { message: true },
+            take: 1,
+          })
+        : [];
+      const acceptedOfferSourceKey = pendingOfferNotifications.some(
         (notification) => typeof notification.message === "string" && notification.message.trim().length > 0,
-      )) {
-        throw new Error("SLOT_OFFER_NOT_ACTIVE");
-      }
+      )
+        ? pendingOfferSourceKey
+        : null;
       if (!application.physicalDocumentsConfirmed && !confirmPhysicalVerification) {
         throw new Error("PHYSICAL_VERIFICATION_REQUIRED");
       }
+      const promotionTime = new Date();
       const schedules = await tx.academicTermSchedule.findMany({
         select: { id: true, semester: true, opensAt: true, closesAt: true },
       });
-      const promotionTime = new Date();
       const entryTerm = resolveGranteeEntryTerm(schedules, promotionTime);
 
       const existingGrantee = await tx.grantee.findUnique({
@@ -214,13 +217,26 @@ export async function POST(
         data: {
           status: "APPROVED",
           waitlistPosition: null,
-          waitlistOfferStatus: "NONE",
-          waitlistOfferedAt: null,
+          waitlistOfferStatus: acceptedOfferSourceKey ? "ACCEPTED" : "NONE",
+          waitlistOfferedAt: acceptedOfferSourceKey ? application.waitlistOfferedAt : null,
           waitlistOfferExpiresAt: null,
           waitlistOfferReminderSentAt: null,
           physicalDocumentsConfirmed: true,
         },
       });
+      if (acceptedOfferSourceKey) {
+        await tx.notification.updateMany({
+          where: {
+            userId: application.userId,
+            sourceKey: acceptedOfferSourceKey,
+          },
+          data: {
+            message: "Your SKEAP slot offer was accepted. Your application is now approved.",
+            isRead: true,
+            readAt: promotionTime,
+          },
+        });
+      }
 
       if (application.inquiry) {
         await tx.inquiry.update({
@@ -228,7 +244,7 @@ export async function POST(
           data: {
             reviewStatus: "Approved",
             response: "Your SKEAP application has been promoted from the waitlist and approved.",
-            respondedAt: new Date(),
+            respondedAt: promotionTime,
             isResolved: true,
             lastUpdatedBy: "admin",
           },
@@ -308,6 +324,7 @@ export async function POST(
         applicantName: application.applicantName,
         applicantEmail: application.emailAddress?.trim() || application.user.email,
         entryTerm: persistedEntryTerm,
+        waitlistOfferAccepted: Boolean(acceptedOfferSourceKey),
         granteeStatusChanged:
           existingGrantee?.status === "REMOVED" || existingGrantee?.status === "REVOKED",
       };
@@ -329,7 +346,13 @@ export async function POST(
       );
     }
 
-    const { granteeStatusChanged, applicantEmail, entryTerm, ...promotedApplication } = promoted;
+    const {
+      granteeStatusChanged,
+      applicantEmail,
+      entryTerm,
+      waitlistOfferAccepted,
+      ...promotedApplication
+    } = promoted;
     const waitlistSnapshot = await getSkeapWaitlistSnapshot();
     const capacityMetrics = {
       activeCount: waitlistSnapshot.activeCount,
@@ -351,6 +374,7 @@ export async function POST(
     }
 
     let emailSent = false;
+    let notificationSent = false;
     try {
       await createSkeapGranteeApprovalNotification({
         applicationId: promotedApplication.id,
@@ -358,6 +382,7 @@ export async function POST(
         academicYear: entryTerm.schoolYear,
         semester: entryTerm.semester,
       });
+      notificationSent = true;
     } catch (error) {
       console.error("SKEAP promotion completed, but the approval notification could not be created:", error);
     }
@@ -414,6 +439,9 @@ export async function POST(
     return NextResponse.json({
       success: true,
       emailSent,
+      emailRecipient: emailSent ? applicantEmail : null,
+      notificationSent,
+      waitlistOfferAccepted,
       application: promotedApplication,
       ...capacityMetrics,
     });
@@ -428,9 +456,6 @@ export async function POST(
     }
     if (message === "NOT_FOUND") return NextResponse.json({ error: "Application not found." }, { status: 404 });
     if (message === "NOT_WAITLISTED") return NextResponse.json({ error: "Application is not currently waitlisted." }, { status: 409 });
-    if (message === "SLOT_OFFER_NOT_ACTIVE") {
-      return NextResponse.json({ error: "Applicant must have an active slot offer before admission." }, { status: 409 });
-    }
     if (message === "PHYSICAL_VERIFICATION_REQUIRED") {
       return NextResponse.json({ error: "Confirm that the original/CTC documents were physically verified before promotion." }, { status: 400 });
     }

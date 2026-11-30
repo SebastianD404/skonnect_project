@@ -6,7 +6,7 @@ import OrdinancesSection from "@/components/OrdinancesSection";
 import { useAuth } from "@/app/components/AuthProvider";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Mail } from "lucide-react";
+import { AlertTriangle, ArrowRight, Mail } from "lucide-react";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { SkLogo } from "@/app/components/SkLogo";
 import AccountRequiredModal from "@/app/components/AccountRequiredModal";
@@ -262,7 +262,11 @@ export default function HomePageContent({
         return;
       }
 
-      router.push(user?.kkStatus === "APPROVED" ? "/youth-dashboard" : "/programs/kk-profiling");
+      router.push(
+        user?.kkStatus === "APPROVED"
+          ? "/programs/kk-profiling/status"
+          : "/programs/kk-profiling",
+      );
     } catch (error) {
       console.error("Unable to verify authentication before KK Profiling:", error);
       setAccessError("We couldn't verify your account. Please try again.");
@@ -632,12 +636,10 @@ export default function HomePageContent({
                 type="button"
                 onClick={() => void handleStartKkProfiling()}
                 disabled={authLoading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b1d3a] px-6 py-3 text-sm font-medium text-white shadow-md transition-colors duration-200 hover:bg-[#132d56]"
+                className="group inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0b1d3a] px-6 py-3 text-sm font-medium text-white shadow-md transition-colors duration-200 hover:bg-[#132d56] disabled:cursor-wait disabled:opacity-70"
               >
-                {user?.kkStatus === "APPROVED" ? "View Youth Profile →" : "Start KK Profiling"}
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                </svg>
+                {user?.kkStatus === "APPROVED" ? "View KK Profile" : "Start KK Profiling"}
+                <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
               </button>
             )}
           </div>

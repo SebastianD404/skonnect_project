@@ -49,6 +49,7 @@ export interface KKProfilingRegistration {
   idFrontFileUrl?: string | null;
   idBackFileUrl?: string | null;
   idSingleFileUrl?: string | null;
+  ocrFallbackDocuments?: string[];
   reviewStatus?: string;
   withdrawnAt?: string | Date | null;
   withdrawalReason?: string | null;

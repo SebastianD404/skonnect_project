@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   ArrowRight,
   ArrowUpRight,
+  TriangleAlert,
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
@@ -34,6 +35,25 @@ import {
   syncSkeapComplianceProbation,
 } from "@/lib/skeap-compliance-probation";
 import ExitClearanceSubmission from "./ExitClearanceSubmission";
+
+function getSubmissionReviewerNotes(submission: {
+  reviewNotes: string | null;
+  coeReviewNotes: string | null;
+  gradesReviewNotes: string | null;
+} | null) {
+  if (!submission) return "";
+  return [...new Set([
+    submission.reviewNotes,
+    submission.coeReviewNotes,
+    submission.gradesReviewNotes,
+  ].map((note) => note?.trim()).filter((note): note is string => Boolean(note)))].join("\n\n");
+}
+
+function isReturnedKkStatus(status: string | null | undefined) {
+  const normalized = status?.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return ["RETURNED", "RETURNED_FOR_EDIT", "RETURNED_FOR_EDITS", "RESUBMISSION_REQUIRED", "NEEDS_RESUBMISSION"]
+    .includes(normalized ?? "");
+}
 
 export default async function GranteeDashboardContent({
   complianceProbationDays,
@@ -105,6 +125,7 @@ export default async function GranteeDashboardContent({
       id: true,
       status: true,
       complianceProbationDeadlineAt: true,
+      complianceProbationSemester: true,
       yearLevel: true,
       entryAcademicYear: true,
       entrySemester: true,
@@ -136,6 +157,12 @@ export default async function GranteeDashboardContent({
   if (!grantee || !["ACTIVE", "PROBATIONARY"].includes(grantee.status)) {
     redirect("/youth/dashboard");
   }
+  const latestKkRegistration = await db.profilingRegistration.findFirst({
+    where: { userId: appUser.id },
+    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+    select: { reviewStatus: true, reviewNotes: true },
+  });
+  const hasReturnedKkProfiling = isReturnedKkStatus(latestKkRegistration?.reviewStatus);
 
   let journeyPhotoUrl: string | undefined;
   if (appUser.avatarUrl) {
@@ -155,6 +182,15 @@ export default async function GranteeDashboardContent({
   }
 
   const submissions = grantee.submissions;
+  const returnedSubmission = submissions.find(
+    (submission) => submission.status === "RETURNED_FOR_EDIT",
+  ) ?? null;
+  const probationSubmission =
+    (grantee.complianceProbationSemester
+      ? submissions.find((submission) => submission.semester === grantee.complianceProbationSemester) ?? null
+      : null) ?? returnedSubmission;
+  const probationReviewerNotes = getSubmissionReviewerNotes(probationSubmission);
+  const returnedSubmissionNotes = getSubmissionReviewerNotes(returnedSubmission);
   const payout = grantee.payout;
   const startingPointYearLevel =
     appUser.skeapApplications.find((application) => application.status === "APPROVED")?.yearLevel ??
@@ -313,12 +349,59 @@ export default async function GranteeDashboardContent({
         complianceProbationDays={complianceProbationDays}
       />
       <div className="mx-auto max-w-7xl px-6 py-10 lg:px-10 lg:py-14">
+        {hasReturnedKkProfiling ? (
+          <section
+            role="alert"
+            className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm sm:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-amber-950">Your KK Profiling application needs an update</h2>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-amber-950">
+                  {latestKkRegistration?.reviewNotes?.trim() || "Please review your KK Profiling application and update the requested information."}
+                </p>
+                <Link
+                  href="/programs/kk-profiling/status"
+                  className="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#071D2D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#071D2D] focus-visible:ring-offset-2"
+                >
+                  Review &amp; Resubmit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </section>
+        ) : null}
+        {returnedSubmission ? (
+          <section
+            role="alert"
+            className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm sm:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" aria-hidden="true" />
+              <div>
+                <h2 className="text-base font-bold text-amber-950">
+                  Your {returnedSubmission.semester} SKEAP documents were returned
+                </h2>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-amber-950">
+                  {returnedSubmissionNotes || "Please review your SKEAP documents and update the requested items."}
+                </p>
+                <Link
+                  href="/grantee-dashboard/documents"
+                  className="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#071D2D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#071D2D] focus-visible:ring-offset-2"
+                >
+                  Review &amp; Resubmit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </section>
+        ) : null}
         {grantee.complianceProbationDeadlineAt ? (
           <GranteeComplianceWarning
             deadlineAt={grantee.complianceProbationDeadlineAt.toISOString()}
             formattedDeadline={formatComplianceProbationDeadline(grantee.complianceProbationDeadlineAt)}
             complianceProbationDays={complianceProbationDays}
             initialNowAt={now.toISOString()}
+            reviewerNotes={probationReviewerNotes}
           />
         ) : null}
         <section className="grantee-dashboard-enter relative">

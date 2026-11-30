@@ -1,0 +1,1 @@
+ALTER TYPE "WaitlistOfferStatus" ADD VALUE IF NOT EXISTS 'ACCEPTED';

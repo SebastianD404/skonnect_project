@@ -249,20 +249,17 @@ function getKkProfilingWhere(status?: string, id?: string) {
   const conditions: Prisma.Sql[] = [];
   const normalizedStatus = status?.trim().toLowerCase().replace(/_/g, "-");
   if (normalizedStatus === "pending") {
-    conditions.push(Prisma.sql`(
-      LOWER(REPLACE(TRIM("status"), '_', ' ')) IN ('pending', 'pending review', 'manual review', 'under review')
-      OR "requiresManualReview" = TRUE
-    )`);
+    conditions.push(Prisma.sql`LOWER(REPLACE(TRIM("reviewStatus"), '_', ' ')) IN ('pending', 'pending application', 'pending review', 'manual review', 'under review')`);
   } else if (normalizedStatus === "returned") {
-    conditions.push(Prisma.sql`LOWER(TRIM("status")) = 'returned'`);
+    conditions.push(Prisma.sql`LOWER(TRIM("reviewStatus")) = 'returned'`);
   } else if (normalizedStatus === "resubmitted") {
-    conditions.push(Prisma.sql`LOWER(TRIM("status")) = 'resubmitted'`);
+    conditions.push(Prisma.sql`LOWER(TRIM("reviewStatus")) = 'resubmitted'`);
   } else if (normalizedStatus === "physical-ctc" || normalizedStatus === "for physical ctc") {
-    conditions.push(Prisma.sql`LOWER(TRIM("status")) IN ('for physical ctc', 'for_physical_ctc')`);
+    conditions.push(Prisma.sql`LOWER(TRIM("reviewStatus")) IN ('for physical ctc', 'for_physical_ctc')`);
   } else if (normalizedStatus === "withdrawn" || normalizedStatus === "rejected") {
-    conditions.push(Prisma.sql`LOWER(TRIM("status")) IN ('withdrawn', 'rejected')`);
+    conditions.push(Prisma.sql`LOWER(TRIM("reviewStatus")) IN ('withdrawn', 'rejected')`);
   } else if (status) {
-    conditions.push(Prisma.sql`LOWER("status") = LOWER(${status})`);
+    conditions.push(Prisma.sql`LOWER("reviewStatus") = LOWER(${status})`);
   }
   if (id) conditions.push(Prisma.sql`"id" = ${id}`);
   return conditions.length ? Prisma.join(conditions, " AND ") : null;
@@ -272,20 +269,19 @@ export async function getKkProfilingAdminViewCounts(): Promise<KkProfilingAdminV
   const rows = await prisma.$queryRaw<KkProfilingAdminViewCounts[]>(Prisma.sql`
     SELECT
       COUNT(*) FILTER (
-        WHERE LOWER(REPLACE(TRIM("status"), '_', ' ')) IN ('pending', 'pending review', 'manual review', 'under review')
-          OR "requiresManualReview" = TRUE
+        WHERE LOWER(REPLACE(TRIM("reviewStatus"), '_', ' ')) IN ('pending', 'pending application', 'pending review', 'manual review', 'under review')
       )::INTEGER AS "pendingCount",
       COUNT(*) FILTER (
-        WHERE LOWER(TRIM("status")) = 'returned'
+        WHERE LOWER(TRIM("reviewStatus")) = 'returned'
       )::INTEGER AS "returnedCount",
       COUNT(*) FILTER (
-        WHERE LOWER(TRIM("status")) = 'resubmitted'
+        WHERE LOWER(TRIM("reviewStatus")) = 'resubmitted'
       )::INTEGER AS "resubmittedCount",
       COUNT(*) FILTER (
-        WHERE LOWER(TRIM("status")) IN ('for physical ctc', 'for_physical_ctc')
+        WHERE LOWER(TRIM("reviewStatus")) IN ('for physical ctc', 'for_physical_ctc')
       )::INTEGER AS "physicalCtcCount",
       COUNT(*) FILTER (
-        WHERE LOWER(TRIM("status")) IN ('withdrawn', 'rejected')
+        WHERE LOWER(TRIM("reviewStatus")) IN ('withdrawn', 'rejected')
       )::INTEGER AS "withdrawnCount"
     FROM "public"."kk_profiling_applications_admin_mv"
   `);

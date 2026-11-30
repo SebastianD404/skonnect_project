@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   updateMany: vi.fn(),
   findUniqueOrThrow: vi.fn(),
+  updateUser: vi.fn(),
+  revalidatePath: vi.fn(),
   createMessage: vi.fn(),
   createNotification: vi.fn(),
   syncKkProfile: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: mocks.getUser } })),
 }));
 vi.mock("@/lib/auth", () => ({ ensureProfile: mocks.ensureProfile }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     profilingRegistration: { findUnique: mocks.findRegistration },
@@ -33,6 +36,8 @@ vi.mock("@/lib/broadcast-email", () => ({
   sendTransactionalEmail: mocks.sendTransactionalEmail,
 }));
 vi.mock("@/lib/kk-profile-sync", () => ({
+  getKkStatusFromReviewStatus: (status: string) =>
+    status.trim().toLowerCase() === "approved" ? "APPROVED" : "PENDING",
   syncKkProfileFromLatestRegistration: mocks.syncKkProfile,
 }));
 vi.mock("@/lib/application-admin-view-refresh", () => ({
@@ -46,6 +51,7 @@ const tx = {
     updateMany: mocks.updateMany,
     findUniqueOrThrow: mocks.findUniqueOrThrow,
   },
+  user: { update: mocks.updateUser },
   granteeMessage: { create: mocks.createMessage },
   notification: { create: mocks.createNotification },
 };
@@ -95,6 +101,7 @@ describe("admin KK profiling review workflow", () => {
     mocks.ensureProfile.mockResolvedValue({ id: "admin-1", role: "SK_OFFICIAL" });
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.findUniqueOrThrow.mockResolvedValue(registration("For Physical CTC"));
+    mocks.updateUser.mockResolvedValue({});
     mocks.createMessage.mockResolvedValue({ id: "message-1" });
     mocks.createNotification.mockResolvedValue({});
     mocks.syncKkProfile.mockResolvedValue(undefined);
@@ -170,6 +177,7 @@ describe("admin KK profiling review workflow", () => {
   it("approves a registration only after physical CTC verification", async () => {
     mocks.findRegistration.mockResolvedValue(registration("For Physical CTC"));
     mocks.findUniqueOrThrow.mockResolvedValue(registration("Approved"));
+    mocks.syncKkProfile.mockResolvedValue("Approved");
 
     const response = await putReview({
       reviewAction: "CONFIRM_PHYSICAL_CTC",
@@ -182,11 +190,26 @@ describe("admin KK profiling review workflow", () => {
       data: expect.objectContaining({ reviewStatus: "Approved" }),
     }));
     expect(mocks.syncKkProfile).toHaveBeenCalledWith(tx, "member-1");
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        userId: "member-1",
+        id: { not: "registration-1" },
+      }),
+      data: { reviewStatus: "Superseded", requiresManualReview: false },
+    }));
+    expect(mocks.updateUser).toHaveBeenCalledWith({
+      where: { id: "member-1" },
+      data: { kkStatus: "APPROVED" },
+    });
     expect(mocks.createMessage).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         subject: "KK Profiling Application Approved",
         body: expect.stringContaining("profile is now verified"),
       }),
     }));
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/kk-profiling");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/registry/masterlist");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/registry/regular");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin");
   });
 });

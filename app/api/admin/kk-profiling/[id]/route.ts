@@ -5,13 +5,65 @@ import { createClient } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/auth";
 import { writeAuditLog } from "@/lib/audit/logger";
 import { createGmailTransporter, sendTransactionalEmail } from "@/lib/broadcast-email";
+import { getEmailAppBaseUrl } from "@/lib/app-url";
 import { formatSexLabel, parseSex } from "@/lib/sex";
-import { syncKkProfileFromLatestRegistration } from "@/lib/kk-profile-sync";
+import {
+  getKkStatusFromReviewStatus,
+  syncKkProfileFromLatestRegistration,
+} from "@/lib/kk-profile-sync";
 import { sweepAgedOutKkProfiles } from "@/lib/archiveAgedOutMembers";
 import { refreshKkProfilingApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 
 function normalizeReviewStatus(value: string) {
   return value.trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function buildKkProfilingResubmissionEmail(applicantName: string, reviewNotes: string) {
+  const subject = "SKonnect: Update needed for your KK Profiling application";
+  const applicationUrl = new URL("/programs/kk-profiling", getEmailAppBaseUrl()).toString();
+  const text = [
+    `Dear ${applicantName},`,
+    "",
+    "The Sangguniang Kabataan of Barangay Pico reviewed your KK Profiling submission and requested updates before approval.",
+    "",
+    "Review notes:",
+    reviewNotes,
+    "",
+    `Review & Resubmit Application: ${applicationUrl}`,
+  ].join("\n");
+  const html = `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+  <body style="margin:0;background:#f1f5f9;padding:24px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0f172a;">
+    <main style="max-width:560px;margin:0 auto;overflow:hidden;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff;">
+      <header style="padding:24px 28px;background:#071D2D;color:#ffffff;">
+        <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:1px;">SKonnect · Barangay Pico</p>
+        <h1 style="margin:10px 0 0;font-size:22px;line-height:1.3;">Update needed for your KK Profiling application</h1>
+      </header>
+      <section style="padding:26px 28px;">
+        <p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Dear ${escapeHtml(applicantName)},</p>
+        <p style="margin:0;color:#475569;font-size:14px;line-height:1.75;">The Sangguniang Kabataan of Barangay Pico reviewed your KK Profiling submission and requested updates before approval.</p>
+        <div style="margin:22px 0 0;padding:16px;border:1px solid #fed7aa;border-left:4px solid #f97316;border-radius:8px;background:#fff7ed;">
+          <p style="margin:0 0 8px;color:#9a3412;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;">Review notes</p>
+          <p style="margin:0;color:#7c2d12;font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;">${escapeHtml(reviewNotes)}</p>
+        </div>
+        <a href="${escapeHtml(applicationUrl)}" style="display:block;margin:24px 0 0;border-radius:8px;background:#071D2D;padding:14px 20px;color:#ffffff;text-align:center;text-decoration:none;font-size:14px;font-weight:700;">Review &amp; Resubmit</a>
+      </section>
+      <footer style="border-top:1px solid #e2e8f0;padding:16px 28px;color:#64748b;font-size:12px;line-height:1.5;">You received this message because you submitted a KK Profiling application to the Sangguniang Kabataan of Barangay Pico.</footer>
+    </main>
+  </body>
+</html>`;
+
+  return { subject, text, html };
 }
 
 async function authorizeUser() {
@@ -147,7 +199,7 @@ export async function PUT(
     const registration = await prisma.profilingRegistration.findUnique({
       where: { id },
       include: {
-        user: { select: { email: true, emailNotifications: true } },
+        user: { select: { fullName: true, email: true, emailNotifications: true } },
       },
     });
 
@@ -309,7 +361,43 @@ export async function PUT(
       const saved = await tx.profilingRegistration.findUniqueOrThrow({ where: { id } });
 
       if (registration.userId) {
-        await syncKkProfileFromLatestRegistration(tx, registration.userId);
+        if (requestedStatus === "approved") {
+          await tx.profilingRegistration.updateMany({
+            where: {
+              userId: registration.userId,
+              id: { not: id },
+              OR: [
+                {
+                  reviewStatus: {
+                    in: [
+                      "Pending",
+                      "Pending Review",
+                      "Manual Review",
+                      "Under Review",
+                      "Resubmitted",
+                      "Returned",
+                      "For Physical CTC",
+                    ],
+                    mode: "insensitive",
+                  },
+                },
+                { requiresManualReview: true },
+              ],
+            },
+            data: {
+              reviewStatus: "Superseded",
+              requiresManualReview: false,
+            },
+          });
+        }
+
+        const latestReviewStatus = await syncKkProfileFromLatestRegistration(tx, registration.userId);
+        if (latestReviewStatus) {
+          await tx.user.update({
+            where: { id: registration.userId },
+            data: { kkStatus: getKkStatusFromReviewStatus(latestReviewStatus) },
+          });
+        }
       }
 
       const isReturnedForEdits =
@@ -393,6 +481,7 @@ export async function PUT(
 
       return {
         saved,
+        isReturnedForEdits,
         stageNotification: stageMessage
           ? {
               ...stageMessage,
@@ -402,18 +491,58 @@ export async function PUT(
       };
     });
 
-    if (birthDate !== undefined) {
-      await sweepAgedOutKkProfiles(auth.user.id, "profile-save", {
-        resubmittedRegistrationId:
-          registration.reviewStatus === "Approved" &&
-          normalizeReviewStatus(transactionResult.saved.reviewStatus) === "resubmitted"
-            ? id
-            : undefined,
-      });
-    }
+    try {
+      if (birthDate !== undefined) {
+        await sweepAgedOutKkProfiles(auth.user.id, "profile-save", {
+          resubmittedRegistrationId:
+            registration.reviewStatus === "Approved" &&
+            normalizeReviewStatus(transactionResult.saved.reviewStatus) === "resubmitted"
+              ? id
+              : undefined,
+        });
+      }
 
-    await refreshKkProfilingApplicationsAdminView();
-    revalidatePath("/admin");
+      await refreshKkProfilingApplicationsAdminView();
+    } finally {
+      revalidatePath("/admin/kk-profiling");
+      revalidatePath("/admin/registry/masterlist");
+      revalidatePath("/admin/registry/regular");
+      revalidatePath("/admin");
+    }
+    let emailSent = false;
+    let emailRecipient: string | null = null;
+    if (transactionResult.isReturnedForEdits) {
+      const recipient = [registration.user?.email, registration.email]
+        .find((email): email is string => Boolean(email?.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())))
+        ?.trim();
+      if (recipient) {
+        emailRecipient = recipient;
+        try {
+          const applicantName =
+            registration.fullName?.trim() ||
+            registration.user?.fullName?.trim() ||
+            "KK Profiling applicant";
+          const email = buildKkProfilingResubmissionEmail(
+            applicantName,
+            transactionResult.saved.reviewNotes ?? "",
+          );
+          await sendTransactionalEmail(
+            createGmailTransporter(),
+            recipient,
+            email.subject,
+            email.text,
+            `kk-profiling-resubmission-${id}-${Date.now()}`,
+            email.html,
+          );
+          emailSent = true;
+        } catch (error) {
+          console.error(
+            `KK Profiling returned, but resubmission email failed for ${registration.id}:`,
+            error,
+          );
+        }
+      }
+    }
     if (
       transactionResult.stageNotification &&
       registration.user?.emailNotifications !== false
@@ -437,7 +566,7 @@ export async function PUT(
     const savedRegistration = birthDate !== undefined
       ? await prisma.profilingRegistration.findUniqueOrThrow({ where: { id } })
       : transactionResult.saved;
-    return NextResponse.json(savedRegistration);
+    return NextResponse.json({ ...savedRegistration, emailSent, emailRecipient });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.error("Failed to update profiling registration:", errorMessage, error);

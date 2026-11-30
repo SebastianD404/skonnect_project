@@ -13,10 +13,16 @@ export function createVerifiedKkYouthCte({
   regularOnly?: boolean;
   archivedAtColumnAvailable?: boolean;
 } = {}) {
+  const archivedAtSelection = archivedAtColumnAvailable
+    ? Prisma.sql`registration."archived_at"`
+    : Prisma.sql`NULL::timestamp`;
+
   return Prisma.sql`
     WITH ranked_profiles AS (
       SELECT
         registration."id",
+        registration."reviewStatus" AS "reviewStatus",
+        ${archivedAtSelection} AS "archivedAt",
         registration."youthClassification",
         registration."submittedAt",
         registration."fullName",
@@ -28,9 +34,9 @@ export function createVerifiedKkYouthCte({
         profile."purok",
         ROW_NUMBER() OVER (
           PARTITION BY COALESCE(
+            NULLIF(registration."userId", ''),
             NULLIF(LOWER(BTRIM(user_record."email")), ''),
             NULLIF(LOWER(BTRIM(registration."email")), ''),
-            NULLIF(registration."userId", ''),
             registration."id"
           )
           ORDER BY registration."submittedAt" DESC, registration."id" DESC
@@ -42,12 +48,7 @@ export function createVerifiedKkYouthCte({
         ON grantee_record."userId" = user_record."id"
       LEFT JOIN public."kk_profiles" AS profile
         ON profile."id" = user_record."kkProfileId"
-      WHERE registration."reviewStatus" = ${VERIFIED_KK_YOUTH_WHERE.reviewStatus}
-        ${
-          archivedAtColumnAvailable && VERIFIED_KK_YOUTH_WHERE.archivedAt === null
-            ? Prisma.sql`AND registration."archived_at" IS NULL`
-            : Prisma.empty
-        }
+      WHERE LOWER(BTRIM(registration."reviewStatus")) <> 'superseded'
         AND user_record."isActive" = ${VERIFIED_KK_YOUTH_WHERE.user.is.isActive}
         AND (
           ${!regularOnly}::boolean
@@ -69,6 +70,8 @@ export function createVerifiedKkYouthCte({
         "purok"
       FROM ranked_profiles
       WHERE identity_rank = 1
+        AND LOWER(BTRIM("reviewStatus")) = LOWER(${VERIFIED_KK_YOUTH_WHERE.reviewStatus})
+        AND "archivedAt" IS NULL
     )
   `;
 }

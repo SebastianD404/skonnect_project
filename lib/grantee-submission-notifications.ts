@@ -84,7 +84,13 @@ type SubmissionReviewEmailInput = {
   reviewerNotes?: string | null;
 };
 
-export async function sendGranteeSubmissionReviewEmail({
+export type SubmissionReviewEmailDelivery = {
+  emailSent: boolean;
+  emailRecipient: string | null;
+  emailError: string | null;
+};
+
+export async function sendGranteeSubmissionReviewEmailWithStatus({
   stage,
   submissionId,
   granteeFullName,
@@ -92,8 +98,22 @@ export async function sendGranteeSubmissionReviewEmail({
   semester,
   documentLabel,
   reviewerNotes,
-}: SubmissionReviewEmailInput): Promise<string[]> {
-  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) return [];
+}: SubmissionReviewEmailInput): Promise<SubmissionReviewEmailDelivery> {
+  const recipient = email.trim();
+  if (!recipient) {
+    return {
+      emailSent: false,
+      emailRecipient: null,
+      emailError: "No email address is available for this grantee.",
+    };
+  }
+  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+    return {
+      emailSent: false,
+      emailRecipient: recipient,
+      emailError: "Email service is not configured.",
+    };
+  }
 
   try {
     const emailStage: SubmissionReviewEmailStage =
@@ -112,16 +132,27 @@ export async function sendGranteeSubmissionReviewEmail({
     const transporter = createGmailTransporter();
     await sendTransactionalEmail(
       transporter,
-      email,
+      recipient,
       template.subject,
       template.text,
       `submission-${submissionId}-${stage}`,
       template.html,
     );
-    return [];
+    return { emailSent: true, emailRecipient: recipient, emailError: null };
   } catch (error) {
-    return [`Email notification failed: ${error instanceof Error ? error.message : String(error)}`];
+    return {
+      emailSent: false,
+      emailRecipient: recipient,
+      emailError: error instanceof Error ? error.message : String(error),
+    };
   }
+}
+
+export async function sendGranteeSubmissionReviewEmail(
+  input: SubmissionReviewEmailInput,
+): Promise<string[]> {
+  const result = await sendGranteeSubmissionReviewEmailWithStatus(input);
+  return result.emailError ? [`Email notification failed: ${result.emailError}`] : [];
 }
 
 export async function notifyGranteePhysicalCtcStatus({

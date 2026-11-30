@@ -1003,7 +1003,7 @@ export default function SubmissionReviewTable() {
     docType: "coe" | "grades",
     action: "APPROVE" | "RETURN_FOR_UPDATE",
     notes: string,
-  ) {
+  ): Promise<Record<string, unknown>> {
     const response = await fetch(`/api/admin/submissions/${submission.id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1017,6 +1017,7 @@ export default function SubmissionReviewTable() {
     if (!response.ok) {
       throw new Error(payload?.error || `Unable to review ${docType === "coe" ? "Certificate of Enrollment" : "Grade Report"}.`);
     }
+    return payload;
   }
 
   async function submitDocumentReview(
@@ -1040,7 +1041,7 @@ export default function SubmissionReviewTable() {
     setValidationError(null);
     setActionSuccess(null);
     try {
-      await postDocumentReview(submission, docType, action, reviewNotes.trim());
+      const payload = await postDocumentReview(submission, docType, action, reviewNotes.trim());
       setReviewDrafts((current) => {
         const currentDraft = current[submission.id] ?? {
           coe: { decision: null, notes: submission.coeReviewNotes ?? "" },
@@ -1060,10 +1061,17 @@ export default function SubmissionReviewTable() {
       } else {
         await refreshSubmissionState(activeTab, page);
       }
+      const documentName = docType === "coe" ? "Certificate of Enrollment" : "Grade Report";
+      const emailNotice =
+        action === "RETURN_FOR_UPDATE"
+          ? payload.emailSent === true && typeof payload.emailRecipient === "string"
+            ? ` Email sent to ${payload.emailRecipient}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+            : " Email delivery failed. The in-app alert was recorded."
+          : "";
       setActionSuccess(
         action === "APPROVE"
-          ? `${docType === "coe" ? "Certificate of Enrollment" : "Grade Report"} approved.`
-          : `${docType === "coe" ? "Certificate of Enrollment" : "Grade Report"} returned for edits.`
+          ? `${documentName} approved.`
+          : `${documentName} returned for edits.${emailNotice}`
       );
       return true;
     } catch (error) {
@@ -1124,7 +1132,11 @@ export default function SubmissionReviewTable() {
       if (hasReturn) {
         changeTab("returned", submission.id);
         await refreshSubmissionState("returned", 1);
-        setActionSuccess("Return notice sent with the reviewed document notes.");
+        const emailNotice =
+          payload.emailSent === true && typeof payload.emailRecipient === "string"
+            ? ` Email sent to ${payload.emailRecipient}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+            : " Email delivery failed. The in-app alert was recorded.";
+        setActionSuccess(`Return notice sent with the reviewed document notes.${emailNotice}`);
       } else {
         changeTab("physical", submission.id);
         await refreshSubmissionState("physical", 1);

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   findApplication: vi.fn(),
   findOtherOffers: vi.fn(),
   findOfferNotifications: vi.fn(),
+  updateOfferNotifications: vi.fn(),
   findGrantee: vi.fn(),
   updateApplication: vi.fn(),
   updateInquiry: vi.fn(),
@@ -142,7 +143,10 @@ function createTransactionClient() {
       findMany: mocks.findOtherOffers,
       update: mocks.updateApplication,
     },
-    notification: { findMany: mocks.findOfferNotifications },
+    notification: {
+      findMany: mocks.findOfferNotifications,
+      updateMany: mocks.updateOfferNotifications,
+    },
     grantee: {
       findUnique: mocks.findGrantee,
       upsert: mocks.upsertGrantee,
@@ -171,6 +175,7 @@ describe("SKEAP waitlist promotion", () => {
       status: "WAITLISTED",
       submittedAt: new Date(),
       waitlistOfferStatus: "OFFERED",
+      waitlistOfferedAt: new Date("2026-11-20T09:00:00.000Z"),
       waitlistOfferExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       dateOfBirth: new Date("2000-01-01T00:00:00.000Z"),
       physicalDocumentsConfirmed: false,
@@ -216,6 +221,7 @@ describe("SKEAP waitlist promotion", () => {
     mocks.findPriorAgeOut.mockResolvedValue(null);
     mocks.findOtherOffers.mockResolvedValue([]);
     mocks.findOfferNotifications.mockResolvedValue([{ message: "Please present your CTC documents." }]);
+    mocks.updateOfferNotifications.mockResolvedValue({ count: 1 });
     mocks.sweepAgedOut.mockResolvedValue({ removedCount: 0, removedApplicants: [] });
     mocks.sweepClosedCycles.mockResolvedValue({ closedCount: 0 });
     mocks.transaction.mockImplementation(async (callback) => callback(createTransactionClient()));
@@ -254,7 +260,7 @@ describe("SKEAP waitlist promotion", () => {
     expect(mocks.upsertGrantee).not.toHaveBeenCalled();
   });
 
-  it("does not admit an applicant without an active slot offer", async () => {
+  it("promotes an applicant without a prior slot offer and sends admission notices", async () => {
     mocks.findApplication.mockResolvedValue({
       id: "application-1",
       status: "WAITLISTED",
@@ -277,11 +283,75 @@ describe("SKEAP waitlist promotion", () => {
     });
 
     if (!response) throw new Error("Promotion endpoint did not return a response.");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      emailSent: true,
+      notificationSent: true,
+      waitlistOfferAccepted: false,
+    });
+    expect(mocks.updateApplication).toHaveBeenCalledWith({
+      where: { id: "application-1" },
+      data: expect.objectContaining({
+        status: "APPROVED",
+        waitlistOfferStatus: "NONE",
+        waitlistOfferedAt: null,
+        waitlistOfferExpiresAt: null,
+      }),
+    });
+    expect(mocks.updateOfferNotifications).not.toHaveBeenCalled();
+    expect(mocks.createApprovalNotification).toHaveBeenCalledTimes(1);
+    expect(mocks.sendApprovalEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.updateInquiry).toHaveBeenCalledWith({
+      where: { id: "inquiry-1" },
+      data: expect.objectContaining({
+        reviewStatus: "Approved",
+        respondedAt: expect.any(Date),
+        isResolved: true,
+      }),
+    });
+  });
+
+  it("blocks direct promotion when all remaining slots are held by other offers", async () => {
+    mocks.findApplication.mockResolvedValue({
+      id: "application-1",
+      status: "WAITLISTED",
+      submittedAt: new Date(),
+      waitlistOfferStatus: "NONE",
+      waitlistOfferExpiresAt: null,
+      dateOfBirth: new Date("2000-01-01T00:00:00.000Z"),
+      physicalDocumentsConfirmed: true,
+      userId: "user-1",
+      applicantName: "Sample Applicant",
+      user: { email: "applicant@example.com", kkProfile: { birthDate: new Date("2000-01-01T00:00:00.000Z") } },
+      school: "Example University",
+      currentCourse: "Computer Science",
+      yearLevel: "1st Year",
+      inquiry: { id: "inquiry-1" },
+    });
+    mocks.capacitySnapshot.mockResolvedValue({
+      activeCount: 54,
+      maxSlots: 55,
+      availableSlots: 1,
+      isFull: false,
+    });
+    mocks.findOtherOffers.mockResolvedValue([{
+      id: "other-application",
+      userId: "other-user",
+      waitlistOfferExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    }]);
+
+    const response = await POST(createRequest(true), {
+      params: Promise.resolve({ id: "application-1" }),
+    });
+
+    if (!response) throw new Error("Promotion endpoint did not return a response.");
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
-      error: "Applicant must have an active slot offer before admission.",
+      error: "All 55 SKEAP slots are currently filled. The applicant remains WAITLISTED.",
     });
     expect(mocks.updateApplication).not.toHaveBeenCalled();
+    expect(mocks.upsertGrantee).not.toHaveBeenCalled();
   });
 
   it("confirms documents and promotes the applicant in the transaction", async () => {
@@ -302,8 +372,8 @@ describe("SKEAP waitlist promotion", () => {
       data: {
         status: "APPROVED",
         waitlistPosition: null,
-        waitlistOfferStatus: "NONE",
-        waitlistOfferedAt: null,
+        waitlistOfferStatus: "ACCEPTED",
+        waitlistOfferedAt: new Date("2026-11-20T09:00:00.000Z"),
         waitlistOfferExpiresAt: null,
         waitlistOfferReminderSentAt: null,
         physicalDocumentsConfirmed: true,
@@ -351,6 +421,17 @@ describe("SKEAP waitlist promotion", () => {
       trigger: "GRANTEE_APPROVED",
     });
     expect(mocks.reindexWaitlist).toHaveBeenCalled();
+    expect(mocks.updateOfferNotifications).toHaveBeenCalledWith({
+      where: {
+        userId: "user-1",
+        sourceKey: expect.stringMatching(/^skeap-waitlist-offer:application-1:/),
+      },
+      data: {
+        message: "Your SKEAP slot offer was accepted. Your application is now approved.",
+        isRead: true,
+        readAt: expect.any(Date),
+      },
+    });
   });
 
   it("allows an overdue manual offer to be promoted after physical verification", async () => {

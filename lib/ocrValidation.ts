@@ -41,6 +41,11 @@ type OcrValidationOptions = {
   profileBirthDate?: string;
 };
 
+export type DocumentVerificationFailureReason =
+  | "NAME_MISMATCH"
+  | "INVALID_DOCUMENT"
+  | "UNREADABLE";
+
 export type ScanResult = {
   success: boolean;
   status: "success" | "error" | "needs_review";
@@ -51,6 +56,8 @@ export type ScanResult = {
   text: string;
   error?: string;
   errorCode?: string;
+  reason?: DocumentVerificationFailureReason;
+  extractedText?: string;
   nameMatched?: boolean;
   parsedDates?: string[];
   birthdateMatched?: boolean;
@@ -171,6 +178,7 @@ function invalidResult(
   message: string,
   text = "",
   errorCode?: string,
+  reason?: DocumentVerificationFailureReason,
 ): ScanResult {
   return {
     success: false,
@@ -180,11 +188,24 @@ function invalidResult(
     isValid: false,
     matchedKeywords: [],
     text,
+    extractedText: text,
     errorCode,
+    reason: reason ?? (
+      errorCode === "NAME_MISMATCH"
+        ? "NAME_MISMATCH"
+        : ["UNRECOGNIZED_DOCUMENT", "RESIDENCY_DURATION_UNCONFIRMED", "RESIDENCY_TOO_SHORT"].includes(errorCode ?? "")
+          ? "INVALID_DOCUMENT"
+          : undefined
+    ),
   };
 }
 
-function needsReviewResult(text: string, errorCode: string, message?: string): ScanResult {
+function needsReviewResult(
+  text: string,
+  errorCode: string,
+  message?: string,
+  reason?: DocumentVerificationFailureReason,
+): ScanResult {
   return {
     success: false,
     status: "needs_review",
@@ -193,27 +214,16 @@ function needsReviewResult(text: string, errorCode: string, message?: string): S
     isValid: false,
     matchedKeywords: [],
     text,
+    extractedText: text,
     errorCode,
+    reason: reason ?? (
+      errorCode === "NAME_MISMATCH"
+        ? "NAME_MISMATCH"
+        : errorCode === "UNRECOGNIZED_DOCUMENT"
+          ? "INVALID_DOCUMENT"
+          : undefined
+    ),
   };
-}
-
-function getRegistrantNameTokenMatch(
-  text: string,
-  options?: OcrValidationOptions,
-) {
-  const nameTokens = [options?.firstName, options?.lastName]
-    .flatMap((name) => normalizeOcrText(name ?? "").toLowerCase().split(/[^a-z]+/))
-    .filter((token) => token.length >= 3);
-  if (nameTokens.length === 0) return false;
-
-  const textTokens = new Set(
-    normalizeOcrText(text).toLowerCase().split(/[^a-z]+/).filter(Boolean),
-  );
-  return nameTokens.some((token) => {
-    if (textTokens.has(token)) return true;
-    const spacedTokenPattern = token.split("").join("\\s*");
-    return new RegExp(`(?:^|[^a-z])${spacedTokenPattern}(?=$|[^a-z])`, "i").test(text);
-  });
 }
 
 export function validateRecognizedText(
@@ -225,8 +235,8 @@ export function validateRecognizedText(
   const normalizedText = normalizeOcrText(text).trim();
   if (normalizedText.length < 10) {
     return isIdDocument(normalizedDocumentType)
-      ? needsReviewResult(normalizedText, "LOW_CONFIDENCE")
-      : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, text, "LOW_CONFIDENCE");
+      ? needsReviewResult(normalizedText, "LOW_CONFIDENCE", undefined, "UNREADABLE")
+      : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, normalizedText, "LOW_CONFIDENCE", "UNREADABLE");
   }
 
   if (isIdDocument(normalizedDocumentType)) {
@@ -239,17 +249,16 @@ export function validateRecognizedText(
       /\b(?:student|college|university|school|campus|id\s*(?:no|number))\b/i.test(normalizedText);
     const hasBackVerificationEvidence = hasBackIdVerificationEvidence(normalizedText);
     const hasAcademicOrIdSignal = frontMatches.length > 0 || hasIdCardAnchor;
-    const hasNameToken = getRegistrantNameTokenMatch(text, options);
     const isClearlyNonIdCertificate =
       hasCertificateTerms &&
       !/\b(?:id|identification|student|school|college|university|card)\b/i.test(normalizedText);
     const isValid = normalizedDocumentType === "front_id"
-      ? (hasAcademicOrIdSignal || hasNameToken) && !isClearlyNonIdCertificate
+      ? hasAcademicOrIdSignal && !isClearlyNonIdCertificate
       : !isClearlyNonIdCertificate &&
         (backMatches.length > 0 || hasBackVerificationEvidence || hasIdCardAnchor || hasSchoolIdText);
 
     if (!isValid) {
-      return needsReviewResult(normalizedText, "UNRECOGNIZED_DOCUMENT");
+      return needsReviewResult(normalizedText, "UNRECOGNIZED_DOCUMENT", undefined, "INVALID_DOCUMENT");
     }
 
     if (
@@ -257,14 +266,18 @@ export function validateRecognizedText(
       options?.firstName &&
       options.lastName
     ) {
-      const nameMatched = getRegistrantNameTokenMatch(text, options) ||
-        doesOcrTextMatchName(options.firstName, options.lastName, normalizedText);
+      const nameMatched = doesOcrTextMatchName(
+        options.firstName,
+        options.lastName,
+        normalizedText,
+      );
       if (!nameMatched) {
         return {
           ...needsReviewResult(
             normalizedText,
             "NAME_MISMATCH",
             "ID name must match your profile.",
+            "NAME_MISMATCH",
           ),
           nameMatched: false,
         };
@@ -278,6 +291,7 @@ export function validateRecognizedText(
         isValid: true,
         matchedKeywords,
         text: normalizedText,
+        extractedText: normalizedText,
         nameMatched: true,
       };
     }
@@ -290,11 +304,11 @@ export function validateRecognizedText(
       isValid: true,
       matchedKeywords,
       text: normalizedText,
+      extractedText: normalizedText,
     };
   }
 
   const matchedKeywords = findMatches(normalizedText, CERTIFICATE_TERMS);
-  const residencyDuration = extractResidencyDuration(normalizedText);
   const isNonResidencyCertificate = NON_RESIDENCY_CERTIFICATE_TERMS.test(normalizedText);
   const hasResidencyEvidence =
     RESIDENCY_CERTIFICATE_TITLE.test(normalizedText) ||
@@ -310,15 +324,35 @@ export function validateRecognizedText(
       "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "UNRECOGNIZED_DOCUMENT",
+      "INVALID_DOCUMENT",
     );
   }
 
+  if (
+    options?.firstName &&
+    options.lastName &&
+    !doesOcrTextMatchName(options.firstName, options.lastName, normalizedText)
+  ) {
+    return {
+      ...invalidResult(
+        "Name Mismatch",
+        "ID name must match your profile.",
+        normalizedText,
+        "NAME_MISMATCH",
+        "NAME_MISMATCH",
+      ),
+      nameMatched: false,
+    };
+  }
+
+  const residencyDuration = extractResidencyDuration(normalizedText);
   if (!residencyDuration) {
     return invalidResult(
       "Needs Manual Check",
       "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "RESIDENCY_DURATION_UNCONFIRMED",
+      "INVALID_DOCUMENT",
     );
   }
 
@@ -328,20 +362,8 @@ export function validateRecognizedText(
       "Upload a Barangay Pico Certificate of Residency.",
       normalizedText,
       "RESIDENCY_TOO_SHORT",
+      "INVALID_DOCUMENT",
     );
-  }
-
-  if (options?.firstName && options.lastName &&
-    !doesOcrTextMatchName(options.firstName, options.lastName, normalizedText)) {
-    return {
-      ...invalidResult(
-        "Name Mismatch",
-        "ID name must match your profile.",
-        normalizedText,
-        "NAME_MISMATCH",
-      ),
-      nameMatched: false,
-    };
   }
 
   return {
@@ -352,6 +374,7 @@ export function validateRecognizedText(
     isValid: true,
     matchedKeywords,
     text: normalizedText,
+    extractedText: normalizedText,
     nameMatched: options?.firstName && options.lastName ? true : undefined,
   };
 }
@@ -490,8 +513,8 @@ export async function scanDocument(
     const { text, confidence } = await recognizeFile(file, isId);
     if (!text.trim()) {
       return isId
-        ? needsReviewResult("", "LOW_CONFIDENCE")
-        : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, text, "LOW_CONFIDENCE");
+        ? needsReviewResult("", "LOW_CONFIDENCE", undefined, "UNREADABLE")
+        : invalidResult("Unreadable Image", UNREADABLE_DOCUMENT_MESSAGE, text, "LOW_CONFIDENCE", "UNREADABLE");
     }
     const result = validateRecognizedText(normalizedDocumentType, text, options);
     if (isId && confidence < MINIMUM_OCR_CONFIDENCE && result.status === "success") {

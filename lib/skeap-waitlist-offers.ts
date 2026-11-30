@@ -219,13 +219,13 @@ export function buildWaitlistOfferEmailTemplate({
       }
     </style>
   </head>
-  <body style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <body style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0f172a;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
       <tr>
         <td align="center">
-          <table class="offer-shell" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border:1px solid #dbe3eb;border-radius:16px;background:#ffffff;overflow:hidden;">
+          <table class="offer-shell" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border:1px solid #dbe3eb;border-radius:14px;background:#ffffff;overflow:hidden;">
             <tr>
-              <td style="padding:20px 28px;background:#0f3d5c;">
+              <td style="padding:20px 28px;background:#071D2D;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
                   <tr>
                     <td class="offer-brand" style="font-size:15px;font-weight:bold;line-height:22px;color:#ffffff;">
@@ -243,7 +243,7 @@ export function buildWaitlistOfferEmailTemplate({
             <tr>
               <td class="offer-pad" style="padding:30px 36px 12px;">
                 <p style="margin:0 0 8px;font-size:15px;line-height:22px;color:#334155;">Hello ${safeFirstName},</p>
-                <h1 style="margin:0;font-size:25px;line-height:1.25;color:#0f172a;">${PHYSICAL_CROSS_MATCHING_TITLE}</h1>
+                <h1 style="margin:0;font-size:22px;line-height:1.3;color:#0f172a;">${PHYSICAL_CROSS_MATCHING_TITLE}</h1>
                 <p style="margin:12px 0 0;font-size:14px;line-height:22px;color:#475569;">
                   ${safeVerificationNotice}
                 </p>
@@ -305,7 +305,7 @@ export function buildWaitlistOfferEmailTemplate({
             </tr>
             <tr>
               <td class="offer-pad" style="border-top:1px solid #e2e8f0;padding:17px 36px 20px;font-size:11px;line-height:17px;color:#64748b;">
-                Prepared by SKonnect · Sangguniang Kabataan of Barangay Pico, La Trinidad, Benguet.
+                You received this offer because you applied for the SKEAP scholarship with the Sangguniang Kabataan of Barangay Pico.
               </td>
             </tr>
           </table>
@@ -387,12 +387,12 @@ export function buildCustomWaitlistOfferEmailTemplate({
       }
     </style>
   </head>
-  <body style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <body style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0f172a;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
       <tr><td align="center">
-        <table class="offer-shell" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border:1px solid #dbe3eb;border-radius:16px;background:#ffffff;overflow:hidden;">
+        <table class="offer-shell" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border:1px solid #dbe3eb;border-radius:14px;background:#ffffff;overflow:hidden;">
           <tr>
-            <td style="padding:18px 24px;background:#0f3d5c;color:#ffffff;font-size:15px;font-weight:bold;line-height:22px;">
+            <td style="padding:18px 24px;background:#071D2D;color:#ffffff;font-size:15px;font-weight:bold;line-height:22px;">
               SKonnect <span style="color:#9fe4eb;">·</span> Barangay Pico
             </td>
           </tr>
@@ -419,12 +419,12 @@ export function buildCustomWaitlistOfferEmailTemplate({
           </tr>
           <tr>
             <td class="offer-pad" align="center" style="padding:20px 28px 24px;text-align:center;">
-              <a href="${safeDashboardUrl}" style="display:inline-block;padding:12px 18px;border-radius:9px;background:#0f3d5c;color:#ffffff;font-size:14px;font-weight:bold;line-height:20px;text-decoration:none;">View Application in SKonnect</a>
+              <a href="${safeDashboardUrl}" style="display:inline-block;padding:12px 18px;border-radius:9px;background:#071D2D;color:#ffffff;font-size:14px;font-weight:bold;line-height:20px;text-decoration:none;">View Application in SKonnect</a>
             </td>
           </tr>
           <tr>
             <td class="offer-pad" style="border-top:1px solid #e2e8f0;padding:15px 28px;color:#64748b;font-size:11px;line-height:17px;">
-              ${escapeEmailHtml(footer)}
+              You received this notice because you applied for the SKEAP scholarship with the Sangguniang Kabataan of Barangay Pico.
             </td>
           </tr>
         </table>

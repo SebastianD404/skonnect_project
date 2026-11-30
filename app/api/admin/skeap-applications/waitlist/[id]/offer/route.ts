@@ -375,6 +375,7 @@ export async function POST(
       application: offer,
       deadline: deadline.toISOString(),
       emailSent,
+      emailRecipient: emailSent ? offer.email : null,
       emailSkipped,
       ...(emailError ? { emailError: "Offer was saved and an in-app notification was recorded, but email delivery failed." } : {}),
       ...(viewRefreshError ? { viewRefreshError } : {}),

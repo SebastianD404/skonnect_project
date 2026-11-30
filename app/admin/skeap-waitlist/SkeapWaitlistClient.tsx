@@ -562,10 +562,14 @@ export default function SkeapWaitlistClient({
           : null,
         typeof body.viewRefreshError === "string" ? body.viewRefreshError : null,
       ].filter((warning): warning is string => warning !== null);
+      const emailNotice =
+        body.emailSent === true
+          ? ` Email sent to ${typeof body.emailRecipient === "string" ? body.emailRecipient : offeredApplicant.emailAddress}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+          : null;
       if (warnings.length > 0) {
-        setActionError(warnings.join(" "));
+        setActionError([...warnings, emailNotice].filter(Boolean).join(" "));
       } else {
-        setToastMessage(`${applicantName} was sent a SKEAP slot notice.`);
+        setToastMessage(`${applicantName} was sent a SKEAP slot notice.${emailNotice ?? ""}`);
       }
       router.refresh();
     } catch (offerError) {
@@ -620,7 +624,28 @@ export default function SkeapWaitlistClient({
         setCapacityWarning(false);
       }
       closePromotionModal();
-      setToastMessage(`${application.applicantName} was promoted to Grantee.`);
+      const applicantName = application.applicantName || "Applicant";
+      const emailNotice =
+        body.emailSent === true
+          ? ` Email sent to ${typeof body.emailRecipient === "string" ? body.emailRecipient : application.emailAddress}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+          : "";
+      if (body.emailSent === true && body.notificationSent === true) {
+        setToastMessage(
+          `${applicantName} promoted to Active Grantee and admission notice sent.${emailNotice}`,
+        );
+      } else if (body.emailSent === true) {
+        setToastMessage(
+          `${applicantName} promoted to Active Grantee. Email sent, but the in-app alert failed.${emailNotice}`,
+        );
+      } else if (body.notificationSent === true) {
+        setToastMessage(
+          `${applicantName} promoted to Active Grantee. In-app alert sent, but email delivery failed.`,
+        );
+      } else {
+        setToastMessage(
+          `${applicantName} promoted to Active Grantee, but admission alerts could not be sent.`,
+        );
+      }
       router.refresh();
       void loadWaitlist();
     } catch (promoteError) {
@@ -1092,35 +1117,44 @@ export default function SkeapWaitlistClient({
                   View Application &amp; Documents
                 </button>
                 <div className="my-1 border-b border-slate-100" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeActionsMenu();
+                    openPromotionModal(application);
+                  }}
+                  disabled={isCapacityExceeded || promotingId !== null || waitlistActionId !== null}
+                  title={isCapacityExceeded ? "No open active slots available" : "Confirm physical CTCs and promote to Grantee"}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Promote to Grantee
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeActionsMenu();
+                    openOfferModal(application);
+                  }}
+                    disabled={sendingOffer || (!offered && (openSlotCount === 0 || isWaitlistClosed))}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed ${
+                      !offered && (openSlotCount === 0 || isWaitlistClosed)
+                      ? "text-slate-400"
+                      : "text-cyan-800 hover:bg-cyan-50"
+                  }`}
+                >
+                  {offered
+                    ? <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    : <Send className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  <span>{offered ? "Send Updated Notice" : "Send Slot Offer"}</span>
+                  {!offered && openSlotCount === 0 ? (
+                    <span className="ml-auto text-[10px] text-slate-400">No open slots</span>
+                  ) : null}
+                </button>
                 {offered ? (
                   <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeActionsMenu();
-                        openPromotionModal(application);
-                      }}
-                      disabled={isCapacityExceeded || promotingId !== null || waitlistActionId !== null}
-                      title={isCapacityExceeded ? "No open active slots available" : "Confirm physical CTCs and promote to Grantee"}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Promote to Grantee
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeActionsMenu();
-                        openOfferModal(application);
-                      }}
-                      disabled={sendingOffer}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Mail className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Send Updated Notice
-                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -1135,33 +1169,9 @@ export default function SkeapWaitlistClient({
                       <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                       Cancel Offer (Return to Queue)
                     </button>
-                    <div className="my-1 border-t border-slate-100" />
                   </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        closeActionsMenu();
-                        openOfferModal(application);
-                      }}
-                      disabled={openSlotCount === 0 || sendingOffer || isWaitlistClosed}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed ${
-                        openSlotCount === 0 || isWaitlistClosed
-                          ? "text-slate-400"
-                          : "text-cyan-800 hover:bg-cyan-50"
-                      }`}
-                    >
-                      <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Send Notice</span>
-                      {openSlotCount === 0 ? (
-                        <span className="ml-auto text-[10px] text-slate-400">No open slots</span>
-                      ) : null}
-                    </button>
-                    <div className="my-1 border-t border-slate-100" />
-                  </>
-                )}
+                ) : null}
+                <div className="my-1 border-t border-slate-100" />
                 <button
                   type="button"
                   role="menuitem"
@@ -1277,14 +1287,26 @@ export default function SkeapWaitlistClient({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <h3 id="promote-modal-title" className="text-[17px] font-black leading-tight text-slate-900">
-                    Physical Verification Required
+                    {hasActiveOffer(selectedApplicant)
+                      ? "Physical Verification Required"
+                      : "Promote to Active Grantee?"}
                   </h3>
                   <p className="px-2 text-[13px] leading-snug text-slate-500">
-                    <span className="font-bold text-slate-900">{selectedApplicant.applicantName}</span> was waitlisted online but has not completed physical document verification. Have they presented their Certified True Copies (CTC) at the barangay hall?
+                    {hasActiveOffer(selectedApplicant) ? (
+                      <>
+                        <span className="font-bold text-slate-900">{selectedApplicant.applicantName}</span> was waitlisted online but has not completed physical document verification. Have they presented their Certified True Copies (CTC) at the barangay hall?
+                      </>
+                    ) : (
+                      <>
+                        No prior slot offer was sent to <span className="font-bold text-slate-900">{selectedApplicant.applicantName}</span>. Promoting now will assign an open SKEAP slot and automatically send their official admission notice via email and in-app alert.
+                      </>
+                    )}
                   </p>
-                  <p className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                    {getPromotionOfferGuidance(selectedApplicant)}
-                  </p>
+                  {hasActiveOffer(selectedApplicant) ? (
+                    <p className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                      {getPromotionOfferGuidance(selectedApplicant)}
+                    </p>
+                  ) : null}
                 </div>
                 <label className={`flex w-full cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-left text-xs leading-relaxed text-slate-700 transition-colors ${
                   physicalVerificationConfirmed
@@ -1305,13 +1327,19 @@ export default function SkeapWaitlistClient({
                     type="button"
                     onClick={() => void handleConfirmPromotion()}
                     disabled={!physicalVerificationConfirmed || promotingId !== null}
-                    className={`w-full rounded-xl py-2.5 text-[13px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1 ${
+                    className={`w-full rounded-xl py-2.5 text-[13px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 ${
                       !physicalVerificationConfirmed || promotingId !== null
                         ? "cursor-not-allowed bg-slate-200 text-slate-400"
-                        : "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700"
+                        : hasActiveOffer(selectedApplicant)
+                          ? "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 focus:ring-emerald-500"
+                          : "bg-[#071D2D] text-white shadow-sm hover:bg-[#0a2a3d] focus:ring-[#071D2D]"
                     }`}
                   >
-                    {promotingId === selectedApplicant.id ? "Processing..." : "Verify & Promote to Grantee"}
+                    {promotingId === selectedApplicant.id
+                      ? "Processing..."
+                      : hasActiveOffer(selectedApplicant)
+                        ? "Verify & Promote to Grantee"
+                        : "Confirm & Promote"}
                   </button>
                   <button
                     type="button"
@@ -1319,6 +1347,37 @@ export default function SkeapWaitlistClient({
                     className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-[13px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200"
                   >
                     Cancel
+                  </button>
+                </div>
+              </>
+            ) : !hasActiveOffer(selectedApplicant) ? (
+              <>
+                <div className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 ring-4 ring-slate-100/70">
+                  <UserCheck className="h-6 w-6 text-[#071D2D]" aria-hidden="true" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <h3 id="promote-modal-title" className="text-[17px] font-black leading-tight text-slate-900">
+                    Promote to Active Grantee?
+                  </h3>
+                  <p className="px-2 text-[13px] leading-relaxed text-slate-600">
+                    No prior slot offer was sent to <span className="font-bold text-slate-900">{selectedApplicant.applicantName}</span>. Promoting now will assign an open SKEAP slot and automatically send their official admission notice via email and in-app alert.
+                  </p>
+                </div>
+                <div className="grid w-full grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={closePromotionModal}
+                    className="w-full rounded-xl border border-slate-300 bg-white py-2.5 text-[13px] font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmPromotion()}
+                    disabled={promotingId !== null}
+                    className="w-full rounded-xl border border-[#071D2D] bg-[#071D2D] py-2.5 text-[13px] font-bold text-white shadow-sm transition-colors hover:bg-[#0a2a3d] focus:outline-none focus:ring-2 focus:ring-[#071D2D] focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {promotingId === selectedApplicant.id ? "Promoting..." : "Confirm & Promote"}
                   </button>
                 </div>
               </>

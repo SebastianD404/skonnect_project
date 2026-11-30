@@ -94,49 +94,50 @@ const DashboardProfileButton = memo(function DashboardProfileButton({
   onClick: () => void;
 }) {
   const [imageError, setImageError] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(() => Boolean(avatarUrl));
   const lastAvatarUrlRef = useRef(avatarUrl);
-  const initials = profileName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "?";
+  const loadedAvatarUrlsRef = useRef(new Set(avatarUrl ? [avatarUrl] : []));
+  const initial = profileName.charAt(0).toUpperCase() || "?";
+  const showPhoto = Boolean(avatarUrl) && !imageError;
+  const imageIsLoaded = imageLoaded && avatarUrl === lastAvatarUrlRef.current;
 
   useEffect(() => {
-    if (avatarUrl && avatarUrl !== lastAvatarUrlRef.current) {
+    if (avatarUrl !== lastAvatarUrlRef.current) {
+      setImageLoaded(loadedAvatarUrlsRef.current.has(avatarUrl));
       setImageError(false);
+      lastAvatarUrlRef.current = avatarUrl;
     }
-    lastAvatarUrlRef.current = avatarUrl;
   }, [avatarUrl]);
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center justify-center w-11 h-11 rounded-2xl border border-slate-200/80 bg-white shadow-2xs hover:bg-slate-50 transition-colors duration-150 cursor-pointer shrink-0"
+      className="inline-flex items-center h-11 pl-1.5 pr-3.5 gap-2.5 rounded-full border border-slate-200/80 bg-white shadow-2xs transition-colors duration-150 hover:bg-slate-50 cursor-pointer shrink-0"
       aria-expanded={expanded}
       aria-label={`Open account menu for ${profileName}`}
       title={profileName}
     >
-      <span className="relative w-8 h-8 shrink-0">
-        <span className="relative w-8 h-8 rounded-full overflow-hidden bg-slate-100">
-          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-slate-600">
-            {initials}
+      <span className="relative w-8 h-8 rounded-full overflow-hidden bg-slate-100 border border-slate-200/60 shrink-0">
+        {showPhoto ? (
+          <img
+            src={avatarUrl}
+            alt={profileName}
+            className={`w-full h-full rounded-full object-cover object-top block ${imageIsLoaded ? "" : "opacity-0"}`}
+            onLoad={() => {
+              loadedAvatarUrlsRef.current.add(avatarUrl);
+              setImageLoaded(true);
+            }}
+            onError={() => setImageError(true)}
+            draggable={false}
+          />
+        ) : (
+          <span className="w-full h-full flex items-center justify-center text-xs font-semibold leading-none text-slate-700 select-none">
+            {initial}
           </span>
-          {avatarUrl && !imageError && (
-            <img
-              src={avatarUrl}
-              alt={profileName}
-              className="relative z-10 w-full h-full object-cover object-top"
-              onError={() => setImageError(true)}
-              draggable={false}
-            />
-          )}
-        </span>
-        <span className="absolute -bottom-0.5 -right-0.5 z-20 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-200 bg-white shadow-2xs">
-          <ChevronDown className="h-2.5 w-2.5 text-slate-600" aria-hidden="true" />
-        </span>
+        )}
       </span>
+      <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
     </button>
   );
 });

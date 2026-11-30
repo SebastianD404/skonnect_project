@@ -35,7 +35,7 @@ export async function GET() {
     const registration = await prisma.profilingRegistration.findFirst({
       where: { userId: appUser.id },
       orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-      select: { reviewStatus: true },
+      select: { reviewStatus: true, reviewNotes: true },
     });
     const reviewStatus = registration?.reviewStatus?.trim() || null;
     const isApproved = reviewStatus?.toLowerCase() === "approved";
@@ -50,6 +50,7 @@ export async function GET() {
       hasPendingApplication:
         Boolean(reviewStatus && activeReviewStatuses.has(reviewStatus.toLowerCase())),
       reviewStatus,
+      reviewNotes: registration?.reviewNotes ?? null,
       isProfileVerified: kkProfile?.kkProfile?.isVerified === true,
     });
   } catch (error) {

@@ -241,6 +241,7 @@ export async function PATCH(
       );
     }
 
+    let emailSent = false;
     if (returnedGrantee.email?.trim()) {
       try {
         const email = buildExitClearanceReturnedEmail({
@@ -256,6 +257,7 @@ export async function PATCH(
           `exit-clearance-returned-${returnedGrantee.id}-${Date.now()}`,
           email.html,
         );
+        emailSent = true;
       } catch (emailError) {
         console.error("Exit clearance was returned, but email notification failed.", {
           granteeId: returnedGrantee.id,
@@ -274,7 +276,12 @@ export async function PATCH(
     revalidatePath("/admin/grantees");
     revalidatePath("/admin/grantees/records");
     revalidatePath("/grantee-dashboard");
-    return NextResponse.json({ success: true, exitClearanceStatus: "RETURNED" });
+    return NextResponse.json({
+      success: true,
+      exitClearanceStatus: "RETURNED",
+      emailSent,
+      emailRecipient: emailSent ? returnedGrantee.email : null,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to return exit clearance.";
     if (message === "GRANTEE_NOT_FOUND") {

@@ -7,7 +7,10 @@ import { prisma } from "@/lib/prisma";
 import { uploadPrivateDocument } from "@/lib/private-documents";
 import { isValidContactNumber, isValidNameInput } from "@/lib/kk-profiling-inputs";
 import { formatSexLabel, parseSex } from "@/lib/sex";
-import { syncKkProfileFromLatestRegistration } from "@/lib/kk-profile-sync";
+import {
+  getKkStatusFromReviewStatus,
+  syncKkProfileFromLatestRegistration,
+} from "@/lib/kk-profile-sync";
 import { refreshKkProfilingApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 import { sweepAgedOutKkProfiles } from "@/lib/archiveAgedOutMembers";
 import { validatePlaceOfBirth } from "@/lib/place-of-birth-schema";
@@ -258,7 +261,7 @@ export async function PUT(request: NextRequest) {
         ? String(formData.get("noAssemblyReason"))
         : registration.noAssemblyReason,
       idDocumentType: "2x2 ID Picture + Birth Certificate + Valid ID + Certificate of Residency",
-      reviewStatus: "Resubmitted",
+      reviewStatus: "Pending",
       submittedAt: new Date(),
     };
 
@@ -303,7 +306,13 @@ export async function PUT(request: NextRequest) {
       });
 
       if (registration.userId) {
-        await syncKkProfileFromLatestRegistration(tx, registration.userId);
+        const latestReviewStatus = await syncKkProfileFromLatestRegistration(tx, registration.userId);
+        await tx.user.update({
+          where: { id: registration.userId },
+          data: {
+            kkStatus: getKkStatusFromReviewStatus(latestReviewStatus ?? saved.reviewStatus),
+          },
+        });
         const linkedUser = await tx.user.findUnique({
           where: { id: registration.userId },
           select: { kkProfileId: true },

@@ -24,7 +24,7 @@ function toKKProfilingRegistration(
 ): KKProfilingRegistration {
   return {
     ...row,
-    reviewStatus: row.status,
+    reviewStatus: row.reviewStatus,
     applicationStatus: applicationStatus ?? null,
     duplicateFlag: duplicateInfo?.duplicateFlag ?? null,
     duplicateNote: duplicateInfo?.duplicateNote ?? null,

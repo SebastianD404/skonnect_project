@@ -53,15 +53,6 @@ interface ReviewMessage {
   attachments?: AttachedFileNote[];
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
 async function authorizeReviewUser() {
   const supabase = await createClient();
   const {
@@ -597,10 +588,6 @@ export async function PATCH(
         );
         const emailBody =
           `${message.text}\n\nApplication term: ${applicationTerm}`;
-        const htmlBody = `
-          <p>${escapeHtml(message.text)}</p>
-          <p><strong>Application term:</strong> ${escapeHtml(applicationTerm)}</p>`;
-
         const transporter = createGmailTransporter();
         await sendTransactionalEmail(
           transporter,
@@ -608,7 +595,6 @@ export async function PATCH(
           PHYSICAL_CROSS_MATCHING_TITLE,
           emailBody,
           `skeap-physical-ctc-${id}-${message.id}`,
-          htmlBody,
         );
       } catch (error) {
         console.error(

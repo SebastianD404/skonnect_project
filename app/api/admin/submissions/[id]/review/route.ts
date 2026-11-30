@@ -18,7 +18,7 @@ import {
 import { sendSkeapRevocationEmail } from "@/lib/skeap-revocation-email";
 import {
   notifyGranteePhysicalCtcStatus,
-  sendGranteeSubmissionReviewEmail,
+  sendGranteeSubmissionReviewEmailWithStatus,
   writeGranteeSubmissionNotification,
 } from "@/lib/grantee-submission-notifications";
 import { getGranteeGraduationProgress } from "@/lib/grantee-graduation-readiness";
@@ -422,8 +422,8 @@ export async function POST(
       });
 
       await refreshActiveGranteesView();
-      const notificationErrors = hasReturn
-        ? await sendGranteeSubmissionReviewEmail({
+      const emailDelivery = hasReturn
+        ? await sendGranteeSubmissionReviewEmailWithStatus({
             stage: "returned",
             submissionId: id,
             granteeFullName: existing.grantee.user.fullName,
@@ -432,6 +432,11 @@ export async function POST(
             documentLabel: returnSummary.documentLabel,
             reviewerNotes: returnSummary.reviewerNotes,
           })
+        : null;
+      const notificationErrors = hasReturn
+        ? emailDelivery?.emailError
+          ? [`Email notification failed: ${emailDelivery.emailError}`]
+          : []
         : await notifyGranteePhysicalCtcStatus({
             stage: "requested",
             submissionId: id,
@@ -460,6 +465,12 @@ export async function POST(
       return NextResponse.json({
         success: true,
         submission: updated,
+        ...(emailDelivery
+          ? {
+              emailSent: emailDelivery.emailSent,
+              emailRecipient: emailDelivery.emailRecipient,
+            }
+          : {}),
         ...(complianceSyncWarning ? { warning: complianceSyncWarning } : {}),
       });
     }
@@ -1075,8 +1086,13 @@ export async function POST(
 
     await refreshActiveGranteesView();
 
+    let emailDelivery: {
+      emailSent: boolean;
+      emailRecipient: string | null;
+      emailError: string | null;
+    } | null = null;
     if (action === "RETURN_FOR_UPDATE") {
-      const notificationErrors = await sendGranteeSubmissionReviewEmail({
+      emailDelivery = await sendGranteeSubmissionReviewEmailWithStatus({
         stage: "returned",
         submissionId: id,
         granteeFullName: existing.grantee.user.fullName,
@@ -1085,8 +1101,8 @@ export async function POST(
         documentLabel: returnSummary.documentLabel,
         reviewerNotes: returnSummary.reviewerNotes,
       });
-      if (notificationErrors.length > 0) {
-        console.error("Document returned for edits with notification errors:", notificationErrors);
+      if (emailDelivery.emailError) {
+        console.error("Document returned for edits with notification errors:", emailDelivery.emailError);
       }
     }
 
@@ -1108,6 +1124,12 @@ export async function POST(
     return NextResponse.json({
       success: true,
       submission: updated,
+      ...(emailDelivery
+        ? {
+            emailSent: emailDelivery.emailSent,
+            emailRecipient: emailDelivery.emailRecipient,
+          }
+        : {}),
       ...(complianceSyncWarning ? { warning: complianceSyncWarning } : {}),
     });
   } catch (error) {

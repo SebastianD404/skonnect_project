@@ -132,6 +132,34 @@ export async function POST(req: NextRequest) {
     }
 
     const formData = await req.formData();
+    const rawOcrFallbackDocuments = formData.get("ocrFallbackDocuments");
+    let ocrFallbackDocuments: string[] = [];
+    if (rawOcrFallbackDocuments !== null) {
+      if (typeof rawOcrFallbackDocuments !== "string") {
+        return NextResponse.json({ error: "Invalid OCR fallback document list." }, { status: 400 });
+      }
+      let parsedFallbackDocuments: unknown;
+      try {
+        parsedFallbackDocuments = JSON.parse(rawOcrFallbackDocuments);
+      } catch {
+        return NextResponse.json({ error: "Invalid OCR fallback document list." }, { status: 400 });
+      }
+      const allowedFallbackDocuments = new Set([
+        "certificateOfResidency",
+        "birthCertificate",
+        "validIdFront",
+        "validIdBack",
+      ]);
+      if (
+        !Array.isArray(parsedFallbackDocuments) ||
+        parsedFallbackDocuments.some(
+          (document) => typeof document !== "string" || !allowedFallbackDocuments.has(document),
+        )
+      ) {
+        return NextResponse.json({ error: "Invalid OCR fallback document list." }, { status: 400 });
+      }
+      ocrFallbackDocuments = [...new Set(parsedFallbackDocuments)];
+    }
     
     // Extract form fields
     const body = {
@@ -163,10 +191,12 @@ export async function POST(req: NextRequest) {
       consent: formData.get("consent") === "true",
       residencyStatementAcknowledgement: formData.get("residencyStatementAcknowledgement") === "true",
       address: formData.get("address"),
+      ocrFallbackDocuments,
       requiresManualReview:
         formData.get("manualReview") === "true" ||
         formData.get("requires_manual_review") === "true" ||
-        formData.get("manualReviewRequested") === "true",
+        formData.get("manualReviewRequested") === "true" ||
+        ocrFallbackDocuments.length > 0,
     };
 
     if (!body.consent) {
@@ -516,6 +546,7 @@ export async function POST(req: NextRequest) {
         reviewStatus: "Pending",
         reviewNotes: body.requiresManualReview ? KK_PROFILING_MANUAL_REVIEW_NOTE : null,
         requiresManualReview: body.requiresManualReview,
+        ocrFallbackDocuments: body.ocrFallbackDocuments,
       };
       const existingRegistration = await tx.profilingRegistration.findFirst({
         where: {

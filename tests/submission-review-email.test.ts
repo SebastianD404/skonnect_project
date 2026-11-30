@@ -29,10 +29,8 @@ describe("submission review emails", () => {
       dashboardUrl: "https://skonnect.example/",
     });
 
-    expect(email.subject).toBe(
-      "Congratulations! SKEAP Scholarship Approved (2026-2027 Second Semester) - SKonnect",
-    );
-    expect(email.html).toContain("SANGGUNIANG KABATAAN · BARANGAY PICO");
+    expect(email.subject).toBe("SKonnect: Official SKEAP Admission Notice");
+    expect(email.html).toContain("SKonnect · Barangay Pico");
     expect(email.html).toContain("Official SKEAP Grantee Approval");
     expect(email.html).toContain("Hello Kai Santos,");
     expect(email.html).toContain("Academic Year");
@@ -41,7 +39,7 @@ describe("submission review emails", () => {
     expect(email.html).toContain("80% or above (or passing mark) across all subjects");
     expect(email.html).toContain("no failing grade in any single subject");
     expect(email.html).toContain('href="https://skonnect.example/"');
-    expect(email.html).toContain("Open Grantee Workspace →");
+    expect(email.html).toContain("Open Grantee Workspace");
   });
 
   it("renders the physical CTC instructions and a clean submission link", () => {
@@ -50,8 +48,8 @@ describe("submission review emails", () => {
       stage: "FOR_PHYSICAL_CTC",
     });
 
-    expect(email.subject).toBe("Action Required: Submit Original / CTC");
-    expect(email.html).toContain("SKONNECT · SKEAP");
+    expect(email.subject).toBe("SKonnect: Present original documents for verification");
+    expect(email.html).toContain("SKonnect · Barangay Pico");
     expect(email.html).toContain("Dear Kai Santos,");
     expect(email.html).toContain(
       "Your digital documents for 2026-2027 Second Semester have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office.",
@@ -60,8 +58,8 @@ describe("submission review emails", () => {
     expect(email.html).toContain("Original or Certified True Copy (CTC) of Grade Report &amp; Certificate of Enrollment");
     expect(email.html).toContain("Barangay Pico SK Office, La Trinidad, Benguet");
     expect(email.html).toContain('href="https://skonnect.example/grantee-dashboard/documents"');
-    expect(email.html).toContain("View Submission in SKonnect");
-    expect(email.html).toContain("Sangguniang Kabataan of Barangay Pico · La Trinidad, Benguet");
+    expect(email.html).toContain("Review &amp; Resubmit");
+    expect(email.html).toContain("SKEAP scholar record");
     expect(email.html).not.toContain("SKEAP status update");
   });
 
@@ -104,11 +102,11 @@ describe("submission review emails", () => {
       dashboardUrl: "https://skonnect.example/grantee-dashboard",
     });
 
-    expect(email.subject).toBe("Action Required: Re-upload Your SKEAP Exit Clearance");
+    expect(email.subject).toBe("SKonnect: Update needed for your SKEAP exit clearance");
     expect(email.text).toContain("Reason from SK Admin:\nPlease replace the <blurred> scan & include the signature.");
     expect(email.html).toContain("Please replace the &lt;blurred&gt; scan &amp; include the signature.");
     expect(email.html).toContain('href="https://skonnect.example/grantee-dashboard"');
-    expect(email.html).toContain("Open Grantee Dashboard");
+    expect(email.html).toContain("Review &amp; Resubmit");
     expect(email.text).not.toContain("....");
   });
 

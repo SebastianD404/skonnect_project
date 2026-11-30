@@ -20,7 +20,11 @@ interface RegistrationRowActionsProps {
     customReason: string,
   ) => Promise<ArchiveBlocker | void>;
   onUpdate: (registration: KKProfilingRegistration) => void;
-  onStatusUpdate: (status: "Approved" | "Returned" | "Rejected" | "For Physical CTC", registrationId: string) => void;
+  onStatusUpdate: (
+    status: "Approved" | "Returned" | "Rejected" | "For Physical CTC",
+    registrationId: string,
+    successMessage?: string,
+  ) => void;
   compact?: boolean;
   cardView?: boolean;
 }

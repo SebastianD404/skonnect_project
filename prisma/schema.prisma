@@ -329,6 +329,7 @@ model ProfilingRegistration {
   residencyStatementAcknowledgement Boolean   @default(false)
   middleName                        String    @default("")
   requiresManualReview              Boolean   @default(false) @map("requires_manual_review")
+  ocrFallbackDocuments              String[]  @default([]) @map("ocr_fallback_documents")
   user                              User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([reviewStatus, submittedAt(sort: Desc)])
@@ -773,6 +774,7 @@ enum WaitlistOfferStatus {
   NONE
   OFFERED
   EXPIRED
+  ACCEPTED
 }
 
 enum Language {

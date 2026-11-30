@@ -4,7 +4,10 @@ import { ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { uploadPrivateDocument } from "@/lib/private-documents";
 import { MINIMUM_RESIDENCY_MONTHS_TEXT } from "@/lib/residency-requirement";
-import { syncKkProfileFromLatestRegistration } from "@/lib/kk-profile-sync";
+import {
+  getKkStatusFromReviewStatus,
+  syncKkProfileFromLatestRegistration,
+} from "@/lib/kk-profile-sync";
 import { refreshKkProfilingApplicationsAdminView } from "@/lib/application-admin-view-refresh";
 
 const ALLOWED_TYPES = new Set([
@@ -120,7 +123,7 @@ export async function POST(request: NextRequest) {
     }
 
     const updateData: Record<string, unknown> = {
-      reviewStatus: "Resubmitted",
+      reviewStatus: "Pending",
       idDocumentType: "Valid ID + Certificate of Residency",
       submittedAt: new Date(),
     };
@@ -134,7 +137,13 @@ export async function POST(request: NextRequest) {
         where: { id: latestRegistration.id },
         data: updateData,
       });
-      await syncKkProfileFromLatestRegistration(tx, appUser.id);
+      const latestReviewStatus = await syncKkProfileFromLatestRegistration(tx, appUser.id);
+      await tx.user.update({
+        where: { id: appUser.id },
+        data: {
+          kkStatus: getKkStatusFromReviewStatus(latestReviewStatus ?? saved.reviewStatus),
+        },
+      });
       return saved;
     });
 

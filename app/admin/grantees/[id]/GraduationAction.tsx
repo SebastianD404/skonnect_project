@@ -45,6 +45,7 @@ export default function GraduationAction({
   const [file, setFile] = useState<File | null>(null);
   const [remarks, setRemarks] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [systemHolds, setSystemHolds] = useState<GraduationHolds | null>(null);
   const [isLoadingHolds, setIsLoadingHolds] = useState(false);
   const [holdCheckError, setHoldCheckError] = useState<string | null>(null);
@@ -127,6 +128,7 @@ export default function GraduationAction({
 
   function openGraduationModal() {
     setError(null);
+    setStatusMessage(null);
     setSchoolClearanceVerified(false);
     setSkClearanceVerified(false);
     setFile(null);
@@ -154,13 +156,23 @@ export default function GraduationAction({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ remarks: reason }),
       });
-      const payload = await response.json().catch(() => null) as { error?: string } | null;
+      const payload = await response.json().catch(() => null) as
+        | { error?: string; emailSent?: boolean; emailRecipient?: string | null }
+        | null;
       if (!response.ok) {
         throw new Error(payload?.error || "Unable to return exit clearance for re-upload.");
       }
 
       router.refresh();
-      closeGraduationModal();
+      holdRequestRef.current?.abort();
+      holdRequestRef.current = null;
+      setIsLoadingHolds(false);
+      setIsOpen(false);
+      setStatusMessage(
+        payload?.emailSent === true && payload.emailRecipient
+          ? `Exit clearance returned. Email sent to ${payload.emailRecipient}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+          : "Exit clearance returned. The in-app alert was recorded, but email delivery failed.",
+      );
     } catch (returnError) {
       setError(returnError instanceof Error ? returnError.message : "Unable to return exit clearance for re-upload.");
     } finally {
@@ -522,6 +534,16 @@ export default function GraduationAction({
           type="error"
           onDismiss={() => {
             setError(null);
+            onClose?.();
+          }}
+        />
+      ) : null}
+      {statusMessage ? (
+        <FloatingFeedback
+          message={statusMessage}
+          type="success"
+          onDismiss={() => {
+            setStatusMessage(null);
             onClose?.();
           }}
         />

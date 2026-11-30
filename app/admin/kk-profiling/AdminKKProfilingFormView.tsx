@@ -72,11 +72,13 @@ function PrintableDocumentCard({
   subtitle,
   url,
   fullWidth = false,
+  manualCheck = false,
 }: {
   title: string;
   subtitle: string;
   url: string;
   fullWidth?: boolean;
+  manualCheck?: boolean;
 }) {
   return (
     <div className={fullWidth ? "col-span-1 md:col-span-2" : "col-span-1"}>
@@ -86,7 +88,14 @@ function PrintableDocumentCard({
             <img src={url} alt={`${title} thumbnail`} loading="lazy" className="h-full w-full object-cover" />
           </div>
           <div className="flex min-w-0 flex-col">
-            <span className="text-sm font-bold text-slate-900">{title}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-900">{title}</span>
+              {manualCheck ? (
+                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-800">
+                  Manual Check (3x OCR Fallback)
+                </span>
+              ) : null}
+            </div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{subtitle}</span>
           </div>
         </div>
@@ -118,7 +127,11 @@ export function AdminKKProfilingFormView({
   onEdit?: () => void;
   editInView?: boolean;
   onReturn?: (updatedRegistration: KKProfilingRegistration) => void;
-  onStatusUpdate?: (status: "Approved" | "Returned" | "Rejected" | "For Physical CTC", registrationId: string) => void;
+  onStatusUpdate?: (
+    status: "Approved" | "Returned" | "Rejected" | "For Physical CTC",
+    registrationId: string,
+    successMessage?: string,
+  ) => void;
 }) {
   const [registration, setRegistration] = useState(initialRegistration);
   const [detailsLoading, setDetailsLoading] = useState(true);
@@ -393,7 +406,13 @@ export function AdminKKProfilingFormView({
         onReturn(data as KKProfilingRegistration);
       }
       onClose();
-      onStatusUpdate?.("Returned", registration.id);
+      onStatusUpdate?.(
+        "Returned",
+        registration.id,
+        data?.emailSent === true && typeof data?.emailRecipient === "string"
+          ? `Resubmission requested. Email sent to ${data.emailRecipient}. Advise the applicant to check their Spam folder if it doesn't appear in their inbox.`
+          : "Resubmission requested (in-app alert sent, but email delivery failed).",
+      );
     } catch (error) {
       setReturnError(error instanceof Error ? error.message : "Failed to return registration for correction.");
     } finally {
@@ -448,7 +467,18 @@ export function AdminKKProfilingFormView({
 
       onReturn?.(data as KKProfilingRegistration);
       onClose();
-      onStatusUpdate?.("Returned", registration.id);
+      const applicantName =
+        registration.fullName?.trim() ||
+        registration.user?.kkProfile?.fullName?.trim() ||
+        registration.user?.fullName?.trim() ||
+        "Applicant";
+      onStatusUpdate?.(
+        "Returned",
+        registration.id,
+        data?.emailSent === true
+          ? `Resubmission requested. In-app and email notifications sent to ${applicantName}.`
+          : "Resubmission requested (in-app alert sent, but email delivery failed).",
+      );
     } catch (error) {
       setReopenError(error instanceof Error ? error.message : "Failed to reopen registration.");
     } finally {
@@ -804,13 +834,28 @@ export function AdminKKProfilingFormView({
                   <PrintableDocumentCard title="2x2 ID Picture" subtitle="Profile photo" url={registration.photoFileUrl} />
                 ) : null}
                 {registration.birthCertificateFileUrl ? (
-                  <PrintableDocumentCard title="Birth Certificate" subtitle="Foundational identity document" url={registration.birthCertificateFileUrl} />
+                  <PrintableDocumentCard
+                    title="Birth Certificate"
+                    subtitle="Foundational identity document"
+                    url={registration.birthCertificateFileUrl}
+                    manualCheck={registration.ocrFallbackDocuments?.includes("birthCertificate")}
+                  />
                 ) : null}
                 {registration.idFrontFileUrl ? (
-                  <PrintableDocumentCard title="Front of ID" subtitle="Identity Document" url={registration.idFrontFileUrl} />
+                  <PrintableDocumentCard
+                    title="Front of ID"
+                    subtitle="Identity Document"
+                    url={registration.idFrontFileUrl}
+                    manualCheck={registration.ocrFallbackDocuments?.includes("validIdFront")}
+                  />
                 ) : null}
                 {registration.idBackFileUrl ? (
-                  <PrintableDocumentCard title="Back of ID" subtitle="Identity Document" url={registration.idBackFileUrl} />
+                  <PrintableDocumentCard
+                    title="Back of ID"
+                    subtitle="Identity Document"
+                    url={registration.idBackFileUrl}
+                    manualCheck={registration.ocrFallbackDocuments?.includes("validIdBack")}
+                  />
                 ) : null}
                 {registration.idSingleFileUrl ? (
                   <PrintableDocumentCard
@@ -818,6 +863,7 @@ export function AdminKKProfilingFormView({
                     subtitle="Proof of address"
                     url={registration.idSingleFileUrl}
                     fullWidth
+                    manualCheck={registration.ocrFallbackDocuments?.includes("certificateOfResidency")}
                   />
                 ) : null}
                 {!registration.photoFileUrl && !registration.birthCertificateFileUrl && !registration.idFrontFileUrl && !registration.idBackFileUrl && !registration.idSingleFileUrl ? (

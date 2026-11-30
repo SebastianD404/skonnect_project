@@ -68,8 +68,11 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("needs_review");
     expect(result.errorCode).toBe("LOW_CONFIDENCE");
+    expect(result.reason).toBe("UNREADABLE");
+    expect(result.extractedText).toBe("ID");
     expect(unrelated.status).toBe("needs_review");
     expect(unrelated.badgeText).toBe("For Verification");
+    expect(unrelated.reason).toBe("INVALID_DOCUMENT");
   });
 
   it("accepts student IDs using academic keywords and a matching name token", () => {
@@ -153,6 +156,8 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("needs_review");
     expect(result.errorCode).toBe("NAME_MISMATCH");
+    expect(result.reason).toBe("NAME_MISMATCH");
+    expect(result.extractedText).toContain("BENGUET STATE COLLEGE");
   });
 
   it("rejects a low-income certificate even if it mentions residency and six months", () => {
@@ -190,6 +195,17 @@ describe("browser OCR document validation", () => {
     expect(genericCertificate.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
     expect(residencyCertificate.status).toBe("success");
     expect(residencyCertificate.isValid).toBe(true);
+  });
+
+  it("checks a readable residency document's name before its duration requirement", () => {
+    const result = validateRecognizedText(
+      "certificate",
+      "CERTIFICATE OF RESIDENCY. Barangay Pico, La Trinidad. Maria Santos is a resident of this barangay.",
+      { firstName: "Alice", lastName: "Person" },
+    );
+
+    expect(result.reason).toBe("NAME_MISMATCH");
+    expect(result.extractedText).toContain("Maria Santos");
   });
 
   it("rejects a residency certificate that states only five months", () => {

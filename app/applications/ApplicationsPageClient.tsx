@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, CircleDashed, Clock3, ArrowRight, FileCheck2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, CircleDashed, Clock3, ArrowRight, FileCheck2, TriangleAlert } from "lucide-react";
 import { useAuth } from "@/app/components/AuthProvider";
 import {
   getKkProfilingApplicationCardStatus,
@@ -16,6 +16,16 @@ type ApplicationRecord = {
   response: string | null;
   reviewStatus: string | null;
 };
+
+function isReturnedStatus(status: string | null | undefined) {
+  const normalized = status?.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return normalized === "RETURNED" ||
+    normalized === "RETURNED_FOR_EDIT" ||
+    normalized === "RETURNED_FOR_EDITS" ||
+    normalized === "NEEDS_REVISION" ||
+    normalized === "RESUBMISSION_REQUIRED" ||
+    normalized === "NEEDS_RESUBMISSION";
+}
 
 type ApplicationCardStatus = {
   label: string;
@@ -78,6 +88,8 @@ export default function ApplicationsPage({
 }) {
   const { user } = useAuth();
   const [kkStatus, setKkStatus] = useState<KkProfilingApplicationCardStatus | null>(null);
+  const [kkReviewStatus, setKkReviewStatus] = useState<string | null>(null);
+  const [kkReviewNotes, setKkReviewNotes] = useState<string | null>(null);
   const [skeapApplication, setSkeapApplication] = useState<ApplicationRecord | null>(null);
   const [skeapStatus, setSkeapStatus] = useState<ApplicationCardStatus | null>(null);
 
@@ -94,6 +106,8 @@ export default function ApplicationsPage({
 
       if (kkResult.status === "fulfilled" && kkResult.value.ok) {
         const data = await kkResult.value.json();
+        setKkReviewStatus(typeof data.reviewStatus === "string" ? data.reviewStatus : null);
+        setKkReviewNotes(typeof data.reviewNotes === "string" ? data.reviewNotes : null);
         setKkStatus(getKkProfilingApplicationCardStatus(
           typeof data.reviewStatus === "string" ? data.reviewStatus : null,
           data.isProfileVerified === true,
@@ -102,6 +116,8 @@ export default function ApplicationsPage({
         kkResult.status === "fulfilled" &&
         (kkResult.value.status === 401 || kkResult.value.status === 404)
       ) {
+        setKkReviewStatus(null);
+        setKkReviewNotes(null);
         setKkStatus(getKkProfilingApplicationCardStatus(null, false));
       } else {
         setKkStatus({
@@ -147,6 +163,8 @@ export default function ApplicationsPage({
   const isHistoricalGranteeApplication =
     user?.role === "YOUTH" &&
     isApprovedSkeapApplication;
+  const hasReturnedKkProfiling = isReturnedStatus(kkReviewStatus);
+  const hasReturnedSkeapApplication = isReturnedStatus(skeapApplication?.reviewStatus);
 
   return (
     <main className="min-h-screen bg-[#F3F7FB] px-4 py-12 text-slate-900 sm:px-6 lg:px-8">
@@ -158,6 +176,48 @@ export default function ApplicationsPage({
             Review the applications you submitted and check their latest status.
           </p>
         </header>
+
+        {hasReturnedKkProfiling || hasReturnedSkeapApplication ? (
+          <aside
+            role="alert"
+            className="mb-8 rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm sm:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-800" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-bold text-amber-950">Review &amp; resubmit an application</h2>
+                {hasReturnedKkProfiling ? (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-white/80 p-4">
+                    <p className="text-sm font-semibold text-slate-900">KK Profiling was returned for updates.</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                      {kkReviewNotes?.trim() || "Please review your KK Profiling application and update the requested information."}
+                    </p>
+                    <Link
+                      href="/programs/kk-profiling/status"
+                      className="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#071D2D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#071D2D] focus-visible:ring-offset-2"
+                    >
+                      Review &amp; Resubmit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : null}
+                {hasReturnedSkeapApplication && skeapApplication ? (
+                  <div className="mt-3 rounded-xl border border-amber-200 bg-white/80 p-4">
+                    <p className="text-sm font-semibold text-slate-900">Your SKEAP application was returned for updates.</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                      {skeapApplication.response?.trim() || "Please review your SKEAP application and update the requested information."}
+                    </p>
+                    <Link
+                      href={`/applications/${skeapApplication.id}`}
+                      className="mt-3 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#071D2D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#071D2D] focus-visible:ring-offset-2"
+                    >
+                      Review &amp; Resubmit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </aside>
+        ) : null}
 
         {initialReapplicationState?.isEligiblePastGrantee &&
         initialReapplicationState.isApplicationOpen ? (

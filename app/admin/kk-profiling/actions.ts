@@ -6,6 +6,10 @@ import { requireRole } from "@/lib/auth";
 import { writeAuditLog } from "@/lib/audit/logger";
 import { prisma } from "@/lib/prisma";
 import { refreshKkProfilingApplicationsAdminView } from "@/lib/application-admin-view-refresh";
+import {
+  getKkStatusFromReviewStatus,
+  syncKkProfileFromLatestRegistration,
+} from "@/lib/kk-profile-sync";
 
 export async function rejectKKProfilingApplication(id: string, reason: string) {
   const registrationId = id.trim();
@@ -47,6 +51,16 @@ export async function rejectKKProfilingApplication(id: string, reason: string) {
       where: { id: registrationId },
     });
 
+    if (registration.userId) {
+      const latestReviewStatus = await syncKkProfileFromLatestRegistration(tx, registration.userId);
+      if (latestReviewStatus) {
+        await tx.user.update({
+          where: { id: registration.userId },
+          data: { kkStatus: getKkStatusFromReviewStatus(latestReviewStatus) },
+        });
+      }
+    }
+
     await writeAuditLog(tx, {
       action: "KK_PROFILING_APPLICATION_REJECTED",
       actorId: admin.id,
@@ -65,8 +79,14 @@ export async function rejectKKProfilingApplication(id: string, reason: string) {
   });
 
   if (result.success) {
-    await refreshKkProfilingApplicationsAdminView();
-    revalidatePath("/admin/kk-profiling");
+    try {
+      await refreshKkProfilingApplicationsAdminView();
+    } finally {
+      revalidatePath("/admin/kk-profiling");
+      revalidatePath("/admin/registry/masterlist");
+      revalidatePath("/admin/registry/regular");
+      revalidatePath("/admin");
+    }
   }
   return result;
 }
