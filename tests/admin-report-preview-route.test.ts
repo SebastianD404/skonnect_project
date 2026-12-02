@@ -23,7 +23,20 @@ const dataset = {
   title: "Full KK Census Masterlist",
   columns: [{ header: "Name", key: "name" }],
   rows: Array.from({ length: 25 }, (_, index) => ({ name: `Resident ${index + 1}` })),
-  summary: [{ label: "Total Records", value: 25 }, { label: "Male / Female", value: "12 / 13" }],
+  summaryMetrics: [
+    { id: "total-records", label: "Total Records", value: 25, subtitle: "Records matching this report's filters" },
+    {
+      kind: "split" as const,
+      id: "gender",
+      label: "Male / Female",
+      leftValue: 12,
+      rightValue: 13,
+      leftLabel: "Male",
+      rightLabel: "Female",
+      leftPct: 48,
+      rightPct: 52,
+    },
+  ],
   totalCount: 25,
 };
 
@@ -44,7 +57,7 @@ describe("admin report preview endpoint", () => {
     expect(response.status).toBe(200);
     expect(payload.rows).toHaveLength(20);
     expect(payload.totalCount).toBe(25);
-    expect(payload.summary).toEqual(dataset.summary);
+    expect(payload.summaryMetrics).toEqual(dataset.summaryMetrics);
     expect(payload.rows[0].name).toBe("Resident 1");
     expect(mocks.buildReportDataset).toHaveBeenCalledWith(
       "full_kk_census",

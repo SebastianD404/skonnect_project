@@ -63,11 +63,9 @@ export async function GET(_request: NextRequest, context: RouteContext) {
       }
     );
   } catch (error) {
-    console.error("Failed to generate admin SKEAP application PDF:", error);
+    console.error("[SKEAP_PDF_DOWNLOAD_ERROR]", error);
     return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Failed to generate application PDF.",
-      },
+      { error: "Failed to generate SKEAP Application PDF. Please try again." },
       { status: 500 }
     );
   }

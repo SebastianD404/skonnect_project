@@ -119,7 +119,7 @@ export default function SkeapApplicationFormModal({
             ) : null}
           </div>
           <div className="flex items-center gap-2">
-            {downloadHref ? (
+            {!embedded && downloadHref ? (
               <button
                 type="button"
                 onClick={() => void download()}
@@ -146,18 +146,20 @@ export default function SkeapApplicationFormModal({
         </div>
 
         <div className={`space-y-6 overflow-y-auto bg-slate-50 px-4 py-4 sm:px-6 sm:py-6 ${embedded ? "" : "max-h-[calc(100vh-8rem)]"}`}>
-          <div className="flex flex-col items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:gap-4">
-            {photoUrl ? (
-              <img src={photoUrl} alt="Applicant ID photo" className="h-24 w-24 shrink-0 rounded-full object-cover shadow-sm" />
-            ) : (
-              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs text-slate-500">No photo</div>
-            )}
-            <div className="min-w-0 space-y-1">
-              <h3 className="text-xl font-semibold text-slate-950">{application?.applicantName || "Applicant"}</h3>
-              {application?.emailAddress ? <p className="break-words text-sm text-slate-600">{application.emailAddress}</p> : null}
-              {application?.contactNumber ? <p className="text-sm text-slate-600">{application.contactNumber}</p> : null}
+          {!embedded ? (
+            <div className="flex flex-col items-start gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:gap-4">
+              {photoUrl ? (
+                <img src={photoUrl} alt="Applicant ID photo" className="h-24 w-24 shrink-0 rounded-full object-cover shadow-sm" />
+              ) : (
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-slate-200 text-xs text-slate-500">No photo</div>
+              )}
+              <div className="min-w-0 space-y-1">
+                <h3 className="text-xl font-semibold text-slate-950">{application?.applicantName || "Applicant"}</h3>
+                {application?.emailAddress ? <p className="break-words text-sm text-slate-600">{application.emailAddress}</p> : null}
+                {application?.contactNumber ? <p className="text-sm text-slate-600">{application.contactNumber}</p> : null}
+              </div>
             </div>
-          </div>
+          ) : null}
 
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             {application ? (

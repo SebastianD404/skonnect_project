@@ -34,6 +34,7 @@ import {
   getSkeapComplianceSemester,
   syncSkeapComplianceProbation,
 } from "@/lib/skeap-compliance-probation";
+import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
 import ExitClearanceSubmission from "./ExitClearanceSubmission";
 
 function getSubmissionReviewerNotes(submission: {
@@ -106,6 +107,15 @@ export default async function GranteeDashboardContent({
   }
   const now = new Date();
   const { schedules } = await getAcademicTermScheduleState(now);
+  try {
+    const grantee = await db.grantee.findUnique({
+      where: { userId: appUser.id },
+      select: { id: true },
+    });
+    if (grantee) await syncComplianceDeadlines({ granteeId: grantee.id });
+  } catch (error) {
+    console.error("Could not sync SKEAP requirement deadlines for the grantee dashboard:", error);
+  }
   await syncSkeapComplianceProbation({
     semester: getSkeapComplianceSemester(schedules, now),
     userId: appUser.id,

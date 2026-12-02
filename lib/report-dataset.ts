@@ -17,6 +17,7 @@ import { getSkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { prisma } from "@/lib/prisma";
 import { parseReportDateRange } from "@/lib/report-export";
+import type { ReportSummaryMetric } from "@/components/admin/ReportSummaryStrip";
 
 export const REPORT_KEYS = [
   "full_kk_census",
@@ -45,15 +46,11 @@ export type ReportColumn = {
   width?: number;
   numFmt?: string;
 };
-export type ReportSummaryMetric = {
-  label: string;
-  value: string | number;
-};
 export type ReportDataset = {
   title: string;
   columns: ReportColumn[];
   rows: ReportRow[];
-  summary: ReportSummaryMetric[];
+  summaryMetrics: ReportSummaryMetric[];
   totalCount: number;
   totalRecipients?: number;
   allocatedBudget?: number | null;
@@ -206,8 +203,80 @@ const ARCHIVED_AGE_OUT_REASONS = [
   "Aged Out (Turned 31)",
 ];
 
-function summary(totalCount: number, ...metrics: ReportSummaryMetric[]): ReportSummaryMetric[] {
-  return [{ label: "Total Records", value: totalCount }, ...metrics].slice(0, 4);
+function percentage(count: number, total: number) {
+  return Number.isFinite(count) && Number.isFinite(total) && total > 0
+    ? (count / total) * 100
+    : 0;
+}
+
+function totalMetric(value: number): ReportSummaryMetric {
+  return {
+    id: "total-records",
+    label: "Total Records",
+    value,
+    subtitle: "Records matching this report's filters",
+  };
+}
+
+function valueMetric(
+  id: string,
+  label: string,
+  value: string | number,
+  subtitle: string,
+  tone?: "teal" | "slate",
+): ReportSummaryMetric {
+  return { id, label, value, subtitle, ...(tone ? { tone } : {}) };
+}
+
+function countMetric(
+  id: string,
+  label: string,
+  value: number,
+  total: number,
+  tone: "teal" | "slate" = "teal",
+): ReportSummaryMetric {
+  const progressPct = percentage(value, total);
+  return {
+    id,
+    label,
+    value,
+    subtitle: `${progressPct.toFixed(1)}% of records`,
+    progressPct,
+    tone,
+  };
+}
+
+function splitMetric(
+  id: string,
+  label: string,
+  leftValue: number,
+  rightValue: number,
+  leftLabel: string,
+  rightLabel: string,
+  total: number,
+): ReportSummaryMetric {
+  return {
+    kind: "split",
+    id,
+    label,
+    leftValue,
+    rightValue,
+    leftLabel,
+    rightLabel,
+    leftPct: percentage(leftValue, total),
+    rightPct: percentage(rightValue, total),
+  };
+}
+
+function formatCurrency(value: number | null) {
+  return value === null
+    ? "Not set"
+    : new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value);
 }
 
 function normalizeYouthClassification(value: string) {
@@ -321,29 +390,37 @@ async function buildMemberDataset(reportKey: ReportKey, filters: Record<string, 
   const outOfSchoolCount = rows.filter((row) =>
     ["outofschoolyouth", "osy"].includes(normalizeYouthClassification(row.youthClassification)),
   ).length;
-  const genderMetric = {
-    label: "Male / Female",
-    value: `${rows.filter((row) => row.sex.trim().toLowerCase() === "male").length} / ${rows.filter((row) => row.sex.trim().toLowerCase() === "female").length}`,
-  };
+  const maleCount = rows.filter((row) => row.sex.trim().toLowerCase() === "male").length;
+  const femaleCount = rows.filter((row) => row.sex.trim().toLowerCase() === "female").length;
+  const genderMetric = splitMetric(
+    "gender",
+    "Male / Female",
+    maleCount,
+    femaleCount,
+    "Male",
+    "Female",
+    rows.length,
+  );
   const classificationMetric = reportKey === "in_school_registry"
-    ? { label: "In-School Youth", value: rows.length }
+    ? countMetric("in-school-youth", "In-School Youth", rows.length, rows.length)
     : reportKey === "out_of_school_registry"
-      ? { label: "Out-of-School Youth", value: rows.length }
+      ? countMetric("out-of-school-youth", "Out-of-School Youth", rows.length, rows.length, "slate")
       : reportKey === "sk_registered_voters"
-        ? { label: "Registered SK Voters", value: rows.length }
-        : { label: "In-School Youth", value: inSchoolCount };
+        ? countMetric("registered-sk-voters", "Registered SK Voters", rows.length, rows.length)
+        : countMetric("in-school-youth", "In-School Youth", inSchoolCount, rows.length);
   const summaryMetrics = reportKey === "full_kk_census"
     ? [
+        totalMetric(rows.length),
         classificationMetric,
-        { label: "Out-of-School Youth", value: outOfSchoolCount },
+        countMetric("out-of-school-youth", "Out-of-School Youth", outOfSchoolCount, rows.length, "slate"),
         genderMetric,
       ]
-    : [classificationMetric, genderMetric];
+    : [totalMetric(rows.length), classificationMetric, genderMetric];
   return {
     title: TITLES[reportKey],
     columns: MEMBER_COLUMNS,
     rows,
-    summary: summary(rows.length, ...summaryMetrics),
+    summaryMetrics,
     totalCount: rows.length,
   };
 }
@@ -416,7 +493,11 @@ async function buildArchivedDataset(filters: Record<string, string>): Promise<Re
     title: TITLES.archived_youth,
     columns: ARCHIVED_MEMBER_COLUMNS,
     rows,
-    summary: summary(records.length, { label: "Aged Out (31+)", value: agedOutCount }, { label: "Deceased", value: deceasedCount }),
+    summaryMetrics: [
+      totalMetric(records.length),
+      countMetric("aged-out", "Aged Out (31+)", agedOutCount, records.length),
+      countMetric("deceased", "Deceased", deceasedCount, records.length, "slate"),
+    ],
     totalCount: records.length,
   };
 }
@@ -452,10 +533,24 @@ async function buildDemographicDataset(): Promise<ReportDataset> {
       { header: "Total Youth", key: "total", width: 17 },
     ],
     rows,
-    summary: [
-      { label: "Total Youth", value: Number(grandTotalRow.total) },
-      { label: "Male / Female", value: `${grandTotalRow.male} / ${grandTotalRow.female}` },
-      { label: "Unspecified Sex", value: notSpecifiedCount },
+    summaryMetrics: [
+      totalMetric(Number(grandTotalRow.total)),
+      splitMetric(
+        "gender",
+        "Male / Female",
+        Number(grandTotalRow.male),
+        Number(grandTotalRow.female),
+        "Male",
+        "Female",
+        Number(grandTotalRow.total),
+      ),
+      countMetric(
+        "unspecified-sex",
+        "Unspecified Sex",
+        notSpecifiedCount,
+        Number(grandTotalRow.total),
+        "slate",
+      ),
     ],
     totalCount: Number(grandTotalRow.total),
     grandTotalRow,
@@ -606,14 +701,23 @@ async function buildActiveScholarsDataset(filters: Record<string, string>): Prom
       : fallbacksById.get(item.recordId);
     return row ? [row] : [];
   });
+  const probationaryCount = grantees.filter((grantee) => grantee.status === "PROBATIONARY").length;
   return {
     title: TITLES.active_scholars,
     columns: ACTIVE_SCHOLAR_COLUMNS,
     rows,
-    summary: summary(rows.length, {
-      label: "Active / Probationary",
-      value: `${rows.filter((row) => row.status === "Active").length} / ${rows.filter((row) => row.status === "PROBATIONARY").length}`,
-    }),
+    summaryMetrics: [
+      totalMetric(rows.length),
+      splitMetric(
+        "scholar-status",
+        "Active / Probationary",
+        rows.length - probationaryCount,
+        probationaryCount,
+        "Active",
+        "Probationary",
+        rows.length,
+      ),
+    ],
     totalCount: rows.length,
   };
 }
@@ -640,7 +744,11 @@ async function buildWaitlistDataset(filters: Record<string, string>): Promise<Re
     title: TITLES.waitlisted_applicants,
     columns: WAITLIST_COLUMNS,
     rows,
-    summary: summary(rows.length, { label: "Open Slots", value: snapshot.openSlotCount }, { label: "Offers", value: snapshot.offeredCount }),
+    summaryMetrics: [
+      totalMetric(rows.length),
+      valueMetric("open-slots", "Open Slots", snapshot.openSlotCount, "Scholarship slots available"),
+      valueMetric("offers", "Offers", snapshot.offeredCount, "Current waitlist offers"),
+    ],
     totalCount: rows.length,
   };
 }
@@ -750,13 +858,10 @@ async function buildSubmissionsDataset(
     title: TITLES[reportKey],
     columns: SUBMISSION_COLUMNS,
     rows,
-    summary: summary(
-      rows.length,
-      {
-        label: "Fully Cleared",
-        value: rows.filter((row) => String(row.status).includes("Fully Cleared")).length,
-      },
-    ),
+    summaryMetrics: [
+      totalMetric(rows.length),
+      valueMetric("semester", "Semester", semester || "All Semesters", "Academic term in scope"),
+    ],
     totalCount: rows.length,
   };
 }
@@ -794,7 +899,10 @@ async function buildGraduatedDataset(filters: Record<string, string>): Promise<R
     title: TITLES.graduated_scholars,
     columns: GRADUATED_COLUMNS,
     rows,
-    summary: summary(rows.length, { label: "Graduated", value: rows.length }),
+    summaryMetrics: [
+      totalMetric(rows.length),
+      countMetric("graduated", "Graduated Scholars", rows.length, rows.length),
+    ],
     totalCount: rows.length,
   };
 }
@@ -869,7 +977,15 @@ async function buildRevokedDataset(filters: Record<string, string>): Promise<Rep
     title: TITLES.revoked_grantees,
     columns: REVOKED_COLUMNS,
     rows,
-    summary: summary(rows.length, { label: "Date Range", value: parsedRange.startDate || parsedRange.endDateExclusive ? "Filtered" : "All Dates" }),
+    summaryMetrics: [
+      totalMetric(rows.length),
+      valueMetric(
+        "date-range",
+        "Date Range",
+        parsedRange.startDate || parsedRange.endDateExclusive ? "Filtered" : "All Dates",
+        "Revocation date filter",
+      ),
+    ],
     totalCount: rows.length,
   };
 }
@@ -971,21 +1087,32 @@ async function buildFinancialDataset(
   const fundLeft = accountingSummary.fundLeft;
   const totalRecipients = accountingSummary.disbursedCount;
   const totalDisbursed = accountingSummary.totalDisbursed;
-  const financialSummary = reportType === "received_payouts"
+  const fundLeftMetric = valueMetric(
+    "fund-left",
+    "Fund Left",
+    formatCurrency(fundLeft),
+    fundLeft === null ? "Budget availability has not been configured" : "Remaining from the allocated budget",
+    fundLeft === null ? "slate" : "teal",
+  );
+  const summaryMetrics = reportType === "received_payouts"
     ? [
-        { label: "Total Recipients", value: totalRecipients },
-        { label: "Allocated Budget", value: allocatedBudget ?? "Not set" },
-        { label: "Total Disbursed", value: totalDisbursed },
-        { label: "Fund Left", value: fundLeft ?? "Not set" },
+        valueMetric("total-recipients", "Total Recipients", totalRecipients, "Recipients with confirmed payouts"),
+        valueMetric("allocated-budget", "Allocated Budget", formatCurrency(allocatedBudget), "Current semester budget"),
+        valueMetric("total-disbursed", "Total Disbursed", formatCurrency(totalDisbursed), "Confirmed payout amount"),
+        fundLeftMetric,
       ]
     : reportType === "unclaimed_payouts"
       ? [
-          { label: "Unclaimed Scholars", value: accountingSummary.unclaimedCount },
-          { label: "Allocated Budget", value: allocatedBudget ?? "Not set" },
-          { label: "Total Unclaimed Amount", value: totalUnclaimedAmount },
-          { label: "Fund Left", value: fundLeft ?? "Not set" },
+          valueMetric("unclaimed-scholars", "Unclaimed Scholars", accountingSummary.unclaimedCount, "Scholars with unclaimed payouts"),
+          valueMetric("allocated-budget", "Allocated Budget", formatCurrency(allocatedBudget), "Current semester budget"),
+          valueMetric("total-unclaimed", "Total Unclaimed Amount", formatCurrency(totalUnclaimedAmount), "Amount awaiting claim"),
+          fundLeftMetric,
         ]
-    : null;
+      : [
+          totalMetric(rows.length),
+          valueMetric("total-payroll", "Total Payroll Amount", formatCurrency(totalPayrollAmount), "Net amount prepared for payroll"),
+          valueMetric("semester", "Semester", semester, "Current reporting term"),
+        ];
   const grandTotalAmount = reportType === "unclaimed_payouts"
     ? totalUnclaimedAmount
     : reportType === "received_payouts"
@@ -995,14 +1122,7 @@ async function buildFinancialDataset(
     title: TITLES[reportKey],
     columns: PAYROLL_COLUMNS,
     rows,
-    summary: financialSummary ?? summary(
-      rows.length,
-      {
-        label: "Total Payroll Amount",
-        value: totalPayrollAmount,
-      },
-      { label: "Semester", value: semester },
-    ),
+    summaryMetrics,
     totalCount: rows.length,
     totalRecipients,
     allocatedBudget,

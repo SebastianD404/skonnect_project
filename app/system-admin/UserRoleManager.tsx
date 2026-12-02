@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   Pencil,
   Search,
+  Trash2,
   UserX,
   Users,
   ShieldCheck,
@@ -208,6 +209,7 @@ export default function UserRoleManager({
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
   const [roleCandidate, setRoleCandidate] = useState<RoleChangeCandidate | null>(null);
   const [statusCandidate, setStatusCandidate] = useState<UserItem | null>(null);
+  const [deleteCandidate, setDeleteCandidate] = useState<UserItem | null>(null);
   const [openActionsUserId, setOpenActionsUserId] = useState<string | null>(null);
   const [openMobileRoleMenuUserId, setOpenMobileRoleMenuUserId] = useState<string | null>(null);
   const [actionsMenuPosition, setActionsMenuPosition] = useState({ top: 0, left: 0 });
@@ -305,7 +307,7 @@ export default function UserRoleManager({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const menuWidth = 192;
-      const menuHeight = 190;
+      const menuHeight = 240;
       const top = rect.bottom + menuHeight + 8 <= window.innerHeight
         ? rect.bottom + 6
         : Math.max(8, rect.top - menuHeight - 6);
@@ -688,6 +690,35 @@ export default function UserRoleManager({
         setPendingUserId(null);
       }
     });
+  }
+
+  async function deleteUserAccount() {
+    if (!deleteCandidate || pendingUserId) return;
+    const user = deleteCandidate;
+    setPendingUserId(user.id);
+    setMessage(null);
+
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result?.error || "Failed to delete account.");
+      }
+
+      setDeleteCandidate(null);
+      setMessage({
+        type: "success",
+        text: `${user.displayName || user.fullName}'s account and associated files were deleted.`,
+      });
+      router.refresh();
+    } catch (error) {
+      setMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to delete account.",
+      });
+    } finally {
+      setPendingUserId(null);
+    }
   }
 
   return (
@@ -1090,6 +1121,24 @@ export default function UserRoleManager({
                                   {user.isActive ? "Deactivate Account" : "Reactivate Account"}
                                 </button>
                               )}
+                              {user.id !== currentUserId ? (
+                                <>
+                                  <div className="my-1.5 border-t border-slate-100" role="separator" />
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenActionsUserId(null);
+                                      setDeleteCandidate(user);
+                                    }}
+                                    disabled={busy}
+                                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                    Delete Account
+                                  </button>
+                                </>
+                              ) : null}
                             </div>,
                             document.body
                           ) : null}
@@ -1611,6 +1660,62 @@ export default function UserRoleManager({
                   {pendingUserId === statusCandidate.id
                     ? "Updating..."
                     : statusCandidate.isActive ? "Deactivate account" : "Reactivate account"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteCandidate ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 px-4 py-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-user-title"
+            aria-describedby="delete-user-description"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-2xl"
+          >
+            <div className="border-t-4 border-rose-600 p-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-700">
+                  <Trash2 className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 pt-0.5">
+                  <h2 id="delete-user-title" className="text-base font-semibold text-slate-950">
+                    Permanently delete this account?
+                  </h2>
+                  <p className="mt-1 text-sm font-semibold text-slate-800">
+                    {deleteCandidate.displayName || deleteCandidate.fullName}
+                  </p>
+                  <p className="truncate text-xs text-slate-500">{deleteCandidate.email}</p>
+                </div>
+              </div>
+              <p id="delete-user-description" className="mt-4 text-sm leading-6 text-slate-600">
+                This permanently erases the user&apos;s profile, SKEAP applications and grantee records,
+                messages, and uploaded files. This action cannot be undone.
+              </p>
+              <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setDeleteCandidate(null)}
+                  disabled={pendingUserId === deleteCandidate.id}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteUserAccount}
+                  disabled={pendingUserId === deleteCandidate.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {pendingUserId === deleteCandidate.id ? (
+                    <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {pendingUserId === deleteCandidate.id ? "Deleting..." : "Delete account"}
                 </button>
               </div>
             </div>

@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@napi-rs/canvas", "pdfjs-dist", "sharp", "tesseract.js"],
   outputFileTracingIncludes: {
     "/api/**/*": ["./node_modules/sharp/**/*", "./node_modules/@img/**/*"],
+    "/api/admin/skeap-applications/[id]/download": ["./public/SKEAP Application Form.pdf"],
+    "/api/applications/[id]/download": ["./public/SKEAP Application Form.pdf"],
   },
   async rewrites() {
     return [

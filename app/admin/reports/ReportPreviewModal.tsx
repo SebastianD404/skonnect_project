@@ -2,23 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Banknote,
-  BarChart2,
   BarChart3,
-  GraduationCap,
   Download,
   FileSpreadsheet,
   LoaderCircle,
-  PiggyBank,
-  UserMinus,
-  Users,
-  UsersRound,
-  Wallet,
   X,
 } from "lucide-react";
 import type { ReportCard } from "./ReportsDashboard";
 import { downloadReport } from "./report-download";
 import type { ReportDataset, ReportRow } from "@/lib/report-dataset";
+import ReportSummaryStrip from "@/components/admin/ReportSummaryStrip";
 import {
   ARCHIVE_REASON_FILTER_LABELS,
   ARCHIVE_REASON_FILTER_OPTIONS,
@@ -39,13 +32,6 @@ type ReportPreviewResponse = ReportDataset & {
   isAggregate: boolean;
   previewLimit: number;
 };
-
-const PHP_CURRENCY_FORMATTER = new Intl.NumberFormat("en-PH", {
-  style: "currency",
-  currency: "PHP",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 function getActiveFilterLabels(
   report: ReportCard,
@@ -261,73 +247,6 @@ export default function ReportPreviewModal({
   const HeaderIcon = report.reportKey === "demographic_distribution"
     ? BarChart3
     : FileSpreadsheet;
-  const isFullCensus = report.reportKey === "full_kk_census";
-  const isDisbursedPayouts = report.reportKey === "cash_disbursement_receipts";
-  const isUnclaimedPayouts = report.reportKey === "unclaimed_allowances";
-  const fundIsDepleted = typeof preview?.fundLeft === "number" && preview.fundLeft <= 0;
-  const unclaimedFundAccent = preview?.fundLeft === null || preview?.fundLeft === undefined
-    ? "border-t-slate-300"
-    : fundIsDepleted
-      ? "border-t-rose-500"
-      : "border-t-sky-500";
-  const unclaimedFundIconColor = preview?.fundLeft === null || preview?.fundLeft === undefined
-    ? "text-slate-400"
-    : fundIsDepleted
-      ? "text-rose-600"
-      : "text-sky-600";
-  const fundAccent = preview?.fundLeft === null || preview?.fundLeft === undefined
-    ? "border-t-slate-300"
-    : fundIsDepleted
-      ? "border-t-rose-500"
-      : "border-t-emerald-500";
-  const fundIconColor = preview?.fundLeft === null || preview?.fundLeft === undefined
-    ? "text-slate-400"
-    : fundIsDepleted
-      ? "text-rose-600"
-      : "text-emerald-600";
-  const summaryIcons = isFullCensus
-    ? [Users, GraduationCap, UserMinus, BarChart2] as const
-    : isDisbursedPayouts
-      ? [Users, Wallet, Banknote, PiggyBank] as const
-      : isUnclaimedPayouts
-        ? [Users, Wallet, Banknote, PiggyBank] as const
-      : [UsersRound, GraduationCap, BarChart3] as const;
-  const summaryAccents = isFullCensus
-    ? ["border-t-[#0F2A43]", "border-t-emerald-500", "border-t-amber-500", "border-t-sky-500"] as const
-    : isDisbursedPayouts
-      ? [
-          "border-t-[#0F2A43]",
-          "border-t-sky-500",
-          "border-t-amber-500",
-          fundAccent,
-        ] as const
-    : isUnclaimedPayouts
-      ? [
-          "border-t-[#0F2A43]",
-          "border-t-sky-500",
-          "border-t-amber-500",
-          unclaimedFundAccent,
-        ] as const
-      : ["border-t-[#0F2A43]", "border-t-teal-500", "border-t-sky-500"] as const;
-  const summaryIconColors = isFullCensus
-    ? ["text-[#0F2A43]", "text-emerald-600", "text-amber-600", "text-sky-600"] as const
-    : isDisbursedPayouts
-      ? [
-          "text-[#0F2A43]",
-          "text-sky-600",
-          "text-amber-600",
-          fundIconColor,
-        ] as const
-    : isUnclaimedPayouts
-      ? [
-          "text-[#0F2A43]",
-          "text-sky-600",
-          "text-amber-600",
-          unclaimedFundIconColor,
-        ] as const
-      : ["text-slate-400", "text-slate-400", "text-slate-400"] as const;
-  const summaryCardCount = isFullCensus || isDisbursedPayouts || isUnclaimedPayouts ? 4 : 3;
-  const summaryGridClass = "grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4";
 
   return (
     <div
@@ -405,44 +324,7 @@ export default function ReportPreviewModal({
               </select>
             </label>
           ) : null}
-          <div className={`grid ${summaryGridClass}`}>
-          {preview?.summary.map((metric, index) => {
-            const SummaryIcon = summaryIcons[index % summaryIcons.length];
-            const isCurrencyMetric = isDisbursedPayouts
-              ? metric.label !== "Total Recipients"
-              : isUnclaimedPayouts
-                ? metric.label !== "Unclaimed Scholars"
-                : false;
-            const metricValue = typeof metric.value === "number"
-              ? isCurrencyMetric
-                ? PHP_CURRENCY_FORMATTER.format(metric.value)
-                : metric.value.toLocaleString("en-PH")
-              : metric.label.toLowerCase() === "semester"
-                ? metric.value.replace(/\b(First|Second) Semester$/i, "$1 Sem")
-                : metric.value;
-            return (
-              <div
-                key={metric.label}
-                className={`h-[100px] min-w-0 rounded-xl border border-slate-200/80 border-t-2 bg-gradient-to-b from-white to-slate-50/60 p-4 shadow-xs ${summaryAccents[index % summaryAccents.length]}`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <p className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {metric.label}
-                  </p>
-                  <SummaryIcon aria-hidden="true" className={`h-4 w-4 shrink-0 ${summaryIconColors[index % summaryIconColors.length]}`} />
-                </div>
-                <p className="mt-2 truncate text-xl font-bold tabular-nums text-slate-900">
-                  {metricValue}
-                </p>
-              </div>
-            );
-          })}
-          {isLoading
-            ? Array.from({ length: summaryCardCount }, (_, index) => (
-                <div key={index} className="h-[100px] animate-pulse rounded-xl border border-slate-100 bg-slate-100/70" />
-              ))
-            : null}
-          </div>
+          <ReportSummaryStrip metrics={preview?.summaryMetrics ?? []} loading={isLoading} />
         </div>
 
         {report.reportKey === "archived_youth" ? (

@@ -8,6 +8,7 @@ import { detectGranteeTargetTerm } from "@/lib/grantee-semester";
 import type { DetectedGranteeTargetTerm } from "@/lib/grantee-semester";
 import type { SubmissionStatus } from "@prisma/client";
 import GranteeDataRefresh from "../GranteeDataRefresh";
+import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,20 @@ export default async function GranteeDocumentsPage() {
 
   if (!appUser || appUser.role !== "GRANTEE") {
     redirect("/login");
+  }
+
+  let complianceDeadlineAt: string | null = null;
+  if (appUser.grantee?.id) {
+    try {
+      await syncComplianceDeadlines({ granteeId: appUser.grantee.id });
+    } catch (error) {
+      console.error("Could not sync SKEAP requirement deadlines for the submission page:", error);
+    }
+    const granteeDeadline = await prisma.grantee.findUnique({
+      where: { id: appUser.grantee.id },
+      select: { complianceDeadlineAt: true },
+    });
+    complianceDeadlineAt = granteeDeadline?.complianceDeadlineAt?.toISOString() ?? null;
   }
 
   let submissions: Array<{
@@ -152,6 +167,7 @@ export default async function GranteeDocumentsPage() {
             resetKey={`${academicTermWindow.status}:${academicTermWindow.semester ?? "none"}:${detectedTerm?.termLabel ?? "none"}:${detectedTerm?.hasPendingSubmission ?? false}:${detectedTerm?.canReplacePendingSubmission ?? false}:${serializedAcademicTermSchedules.map((schedule) => `${schedule.semester}:${schedule.opensAt}:${schedule.closesAt}`).join("|")}`}
             submissions={serialized}
             canSubmit={canSubmit}
+            complianceDeadlineAt={complianceDeadlineAt}
             academicTermWindow={academicTermWindow}
             academicTermSchedules={serializedAcademicTermSchedules}
             detectedTerm={detectedTerm}

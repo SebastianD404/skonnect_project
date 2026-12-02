@@ -3,6 +3,20 @@ generator client {
   previewFeatures = ["postgresqlExtensions", "views"]
 }
 
+model UserStorageCleanupQueue {
+  id          String    @id @default(uuid())
+  authUserId  String    @map("auth_user_id")
+  objects     Json      @default("[]")
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lockedUntil DateTime? @map("locked_until")
+  processedAt DateTime? @map("processed_at")
+
+  @@index([processedAt, createdAt])
+  @@map("user_storage_cleanup_queue")
+}
+
 datasource db {
   provider   = "postgresql"
   extensions = [pg_stat_statements, pgcrypto, supabase_vault, uuid_ossp(map: "uuid-ossp"), vector]
@@ -39,12 +53,14 @@ model User {
   auditLogs              AuditLog[]              @relation("ActorAuditLogs")
   createdBackups         BackupLog[]             @relation("BackupLogCreator")
   chatMessages           ChatMessage[]
+  chatLogs               ChatLog[]
   sentGranteeMessages    GranteeMessage[]        @relation("GranteeMessageSender")
   granteeMessages        GranteeMessage[]        @relation("GranteeMessageRecipient")
   grantee                Grantee?
   inquiries              Inquiry[]
   profilingRegistrations ProfilingRegistration[]
   notifications          Notification[]
+  notificationLogs       NotificationLog[]
   registrations          registrations[]
   reminderLogs           ReminderLog[]
   skeapApplications      SkeapApplication[]
@@ -86,6 +102,8 @@ model Grantee {
   status                         GranteeStatus                       @default(ACTIVE)
   complianceProbationDeadlineAt DateTime?
   complianceProbationSemester   String?
+  complianceDeadlineAt          DateTime?
+  complianceDeadlineSemester    String?
   revocationReason               String?
   revocationNotes                String?
   revocationProofPath            String?                             @map("revocation_proof_path")
@@ -425,7 +443,7 @@ model Announcement {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   imageUrl    String?
-  author      User     @relation(fields: [authorId], references: [id])
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@map("announcements")
 }
@@ -460,6 +478,7 @@ model NotificationLog {
   subject String
   sentAt  DateTime @default(now())
   success Boolean  @default(true)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_logs")
 }
@@ -498,7 +517,7 @@ model GranteeMessage {
   subject   String
   body      String
   createdAt DateTime @default(now())
-  sender    User?    @relation("GranteeMessageSender", fields: [senderId], references: [id], onUpdate: NoAction)
+  sender    User?    @relation("GranteeMessageSender", fields: [senderId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   user      User     @relation("GranteeMessageRecipient", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([userId, createdAt(sort: Desc)])
@@ -570,7 +589,7 @@ model AuditLog {
   metadata    Json?
   recorded    DateTime @default(now())
   meta        Json?
-  actor       User     @relation("ActorAuditLogs", fields: [actorId], references: [id])
+  actor       User     @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: Cascade)
 
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
@@ -589,7 +608,7 @@ model BackupLog {
   errorMessage   String?
   createdById    String?
   createdAt      DateTime      @default(now())
-  createdBy      User?         @relation("BackupLogCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy      User?         @relation("BackupLogCreator", fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([createdAt(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
@@ -615,6 +634,7 @@ model ChatLog {
   answer           String
   wasEscalated     Boolean  @default(false)
   createdAt        DateTime @default(now())
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("chat_logs")
 }
@@ -659,7 +679,7 @@ model AccountingPayout {
   claimedAt               DateTime?              @map("claimed_at")
   disbursementEmailSentAt DateTime?              @map("disbursement_email_sent_at")
   createdAt               DateTime               @default(now()) @map("created_at")
-  grantee                 Grantee                @relation(fields: [granteeId], references: [id])
+  grantee                 Grantee                @relation(fields: [granteeId], references: [id], onDelete: Cascade)
 
   @@map("accounting_payouts")
 }

@@ -40,7 +40,12 @@ describe("admin report export endpoint", () => {
       title: "Full KK Census Masterlist",
       columns: [{ header: "Name", key: "name", width: 30 }],
       rows: [{ name: "Resident One" }],
-      summary: [{ label: "Total Records", value: 1 }],
+      summaryMetrics: [{
+        id: "total-records",
+        label: "Total Records",
+        value: 1,
+        subtitle: "Records matching this report's filters",
+      }],
       totalCount: 1,
     });
     mocks.buildAccountingPayrollWorkbook.mockResolvedValue({
@@ -76,7 +81,7 @@ describe("admin report export endpoint", () => {
       title: reportKey,
       columns: [],
       rows: [{ name: "Scholar One", position: "Scholar", total: 5000 }],
-      summary: [],
+      summaryMetrics: [],
       totalCount: 1,
       semesterLabel: "First Semester 2026–2027",
       allocatedBudget: 50_000,

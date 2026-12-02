@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, ExternalLink, FileText, Image as ImageIcon, X } from "lucide-react";
-import SkeapApplicationFormModal from "@/components/SkeapApplicationFormModal";
+import { Download, ExternalLink, FileText, Image as ImageIcon, Loader2, X } from "lucide-react";
+import { getPhotoUploadGroup } from "@/lib/skeap-upload";
+import FloatingFeedback from "@/app/components/FloatingFeedback";
+import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
 import type {
   AdminApplicationDocument,
   AdminApplicationDocumentsRecord,
@@ -26,23 +28,78 @@ export default function AdminApplicationDocumentsModal({
   onPromote,
 }: AdminApplicationDocumentsModalProps) {
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
-  const [isApplicationFormOpen, setIsApplicationFormOpen] = useState(false);
   const [previewState, setPreviewState] = useState<{
     documentId: string;
     status: "loading" | "ready" | "failed";
     previewUrl?: string;
   } | null>(null);
 
+  const photoDocument = useMemo(
+    () =>
+      application?.documents.find((document) =>
+        /2\s*x\s*2|id\s*picture|id\s*photo/i.test(
+          `${document.requirementLabel} ${document.fileName}`,
+        ),
+      ) ?? null,
+    [application?.documents],
+  );
+  const photoUpload = useMemo(
+    () => getPhotoUploadGroup(application?.application?.uploadedFiles),
+    [application?.application?.uploadedFiles],
+  );
+  const applicantPhotoUrl =
+    photoDocument?.fileUrl ??
+    photoUpload?.url ??
+    application?.application?.photoFileUrl ??
+    null;
+  const applicationId = application?.id;
+  const twoByTwoDocument = useMemo(
+    () =>
+      photoDocument ?? (
+        applicationId && applicantPhotoUrl
+          ? {
+              id: `${applicationId}-2x2-photo`,
+              requirementLabel: "2x2 ID Picture",
+              fileName: photoUpload?.name || "2x2 ID Picture",
+              fileUrl: applicantPhotoUrl,
+              mimeType: photoUpload?.fileType || "image/*",
+              screeningStatus: "Uploaded",
+              isImage: true,
+              verified: false,
+            }
+          : null
+      ),
+    [applicationId, applicantPhotoUrl, photoDocument, photoUpload?.fileType, photoUpload?.name],
+  );
+  const documents = useMemo(() => {
+    if (!application) return [];
+    if (photoDocument || !twoByTwoDocument) return application.documents;
+    return [...application.documents, twoByTwoDocument];
+  }, [application, photoDocument, twoByTwoDocument]);
+  const applicantInitials =
+    application?.applicantName
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "—";
+
   const selectedDocument = useMemo(
     () =>
-      application?.documents.find((document) => document.id === selectedDocumentId) ??
-      application?.documents[0] ??
+      documents.find((document) => document.id === selectedDocumentId) ??
+      documents[0] ??
       null,
-    [application?.documents, selectedDocumentId],
+    [documents, selectedDocumentId],
   );
   const canPromote =
     application?.noticeStatus === "Notice Sent" ||
     application?.noticeStatus === "Waiting in Queue";
+  const downloadHref = application
+    ? `/api/applications/${encodeURIComponent(application.id)}/download`
+    : undefined;
+  const { isDownloadingPdf, downloadError, setDownloadError, download } =
+    useSkeapApplicationPdfDownload(downloadHref);
 
   useEffect(() => {
     if (
@@ -86,21 +143,14 @@ export default function AdminApplicationDocumentsModal({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (isApplicationFormOpen) {
-          setIsApplicationFormOpen(false);
-        } else {
-          onClose();
-        }
-      }
+      if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isApplicationFormOpen, isOpen, onClose]);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !application) return null;
 
-  const applicationForm = application.application;
   const previewMatchesSelectedDocument =
     previewState?.documentId === selectedDocument?.id;
   const isPreviewLoading =
@@ -116,7 +166,6 @@ export default function AdminApplicationDocumentsModal({
 
   function closeViewer() {
     setSelectedDocumentId(null);
-    setIsApplicationFormOpen(false);
     setPreviewState(null);
     onClose();
   }
@@ -136,30 +185,73 @@ export default function AdminApplicationDocumentsModal({
           aria-labelledby="admin-application-documents-title"
           className="relative flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
         >
-          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-800">
-                Admin application &amp; document viewer
-              </p>
-              <h2
-                id="admin-application-documents-title"
-                className="mt-1 truncate text-lg font-bold text-slate-950 sm:text-xl"
-              >
-                {application.applicantName}
-              </h2>
-              <p className="mt-0.5 truncate text-sm text-slate-500">
-                {application.applicantEmail || "No email address on file"}
-                {application.applicantPhoneNumber ? ` · ${application.applicantPhoneNumber}` : ""}
-              </p>
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-4">
+              {applicantPhotoUrl && twoByTwoDocument ? (
+                <button
+                  type="button"
+                  title="View 2x2 ID Picture"
+                  aria-label="View 2x2 ID Picture"
+                  onClick={() => {
+                    if (twoByTwoDocument.id !== selectedDocumentId) {
+                      setSelectedDocumentId(twoByTwoDocument.id);
+                    }
+                  }}
+                  className="shrink-0 rounded-full"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={applicantPhotoUrl}
+                    alt="2x2 ID Picture"
+                    className="h-14 w-14 shrink-0 rounded-full border border-slate-200 object-cover object-top shadow-sm"
+                  />
+                </button>
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 font-semibold text-slate-700 shadow-sm">
+                  {applicantInitials}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-800">
+                  Admin application &amp; document viewer
+                </p>
+                <h2
+                  id="admin-application-documents-title"
+                  className="mt-1 truncate text-lg font-bold text-slate-950 sm:text-xl"
+                >
+                  {application.applicantName}
+                </h2>
+                <p className="mt-0.5 truncate text-sm text-slate-500">
+                  {application.applicantEmail || "No email address on file"}
+                  {application.applicantPhoneNumber ? ` · ${application.applicantPhoneNumber}` : ""}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={closeViewer}
-              aria-label="Close viewer"
-              className="shrink-0 rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+            <div className="flex shrink-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void download()}
+                disabled={isDownloadingPdf}
+                aria-busy={isDownloadingPdf}
+                title="Download Application (PDF)"
+                className="inline-flex items-center gap-2 rounded-full bg-[#0B5563] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#094550] disabled:opacity-60"
+              >
+                {isDownloadingPdf ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isDownloadingPdf ? "Preparing PDF..." : "Download Application (PDF)"}
+              </button>
+              <button
+                type="button"
+                onClick={closeViewer}
+                aria-label="Close viewer"
+                className="shrink-0 rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           </header>
 
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)] lg:overflow-hidden">
@@ -236,11 +328,11 @@ export default function AdminApplicationDocumentsModal({
                 <section>
                   <div className="mb-2 flex items-center justify-between gap-3">
                     <h3 className="text-sm font-bold text-slate-900">Submitted documents</h3>
-                    <span className="text-xs text-slate-500">{application.documents.length} files</span>
+                    <span className="text-xs text-slate-500">{documents.length} files</span>
                   </div>
-                  {application.documents.length ? (
+                  {documents.length ? (
                     <ul className="space-y-2">
-                      {application.documents.map((document) => (
+                      {documents.map((document) => (
                         <li key={document.id}>
                           <button
                             type="button"
@@ -354,53 +446,33 @@ export default function AdminApplicationDocumentsModal({
             </section>
           </div>
 
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
-            <div className="flex flex-wrap gap-2">
+          <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+            {onPromote && canPromote ? (
               <button
                 type="button"
-                onClick={() => setIsApplicationFormOpen(true)}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                onClick={onPromote}
+                className="rounded-lg bg-[#0D4F6B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0A3D54]"
               >
-                <FileText className="h-4 w-4" aria-hidden="true" />
-                Preview SKEAP Application Form
+                Promote to Grantee
               </button>
-              <a
-                href={`/api/applications/${encodeURIComponent(application.id)}/download`}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Download compiled PDF
-              </a>
-            </div>
-            <div className="ml-auto flex gap-2">
-              {onPromote && canPromote ? (
-                <button
-                  type="button"
-                  onClick={onPromote}
-                  className="rounded-lg bg-[#0D4F6B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0A3D54]"
-                >
-                  Promote to Grantee
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={closeViewer}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                Close
-              </button>
-            </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={closeViewer}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              Close
+            </button>
           </footer>
         </section>
       </div>
-
-      <SkeapApplicationFormModal
-        isOpen={isApplicationFormOpen}
-        onClose={() => setIsApplicationFormOpen(false)}
-        application={applicationForm}
-        downloadHref={`/api/applications/${encodeURIComponent(application.id)}/download`}
-        statusBadge={application.status}
-      />
+      {downloadError ? (
+        <FloatingFeedback
+          message={downloadError}
+          type="error"
+          onDismiss={() => setDownloadError(null)}
+        />
+      ) : null}
     </>
   );
 }

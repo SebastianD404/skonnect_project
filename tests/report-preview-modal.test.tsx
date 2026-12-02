@@ -24,9 +24,19 @@ function previewPayload() {
     title: report.title,
     columns: [{ header: "Full Name", key: "fullName" }],
     rows: [{ fullName: "Resident One" }],
-    summary: [
-      { label: "Total Records", value: 1 },
-      { label: "Semester", value: "2026-2027 First Semester" },
+    summaryMetrics: [
+      {
+        id: "total-records",
+        label: "Total Records",
+        value: 1,
+        subtitle: "Records matching this report's filters",
+      },
+      {
+        id: "semester",
+        label: "Semester",
+        value: "2026-2027 First Semester",
+        subtitle: "Current reporting term",
+      },
     ],
     totalCount: 1,
     generatedAt: "2026-11-18T10:00:00.000Z",
@@ -53,11 +63,11 @@ describe("ReportPreviewModal", () => {
       json: async () => ({
         ...previewPayload(),
         title: payoutReport.title,
-        summary: [
-          { label: "Total Recipients", value: 7 },
-          { label: "Allocated Budget", value: 50_000 },
-          { label: "Total Disbursed", value: 35_000 },
-          { label: "Fund Left", value: 15_000 },
+        summaryMetrics: [
+          { id: "total-recipients", label: "Total Recipients", value: 7, subtitle: "Recipients with confirmed payouts" },
+          { id: "allocated-budget", label: "Allocated Budget", value: "₱50,000.00", subtitle: "Current semester budget" },
+          { id: "total-disbursed", label: "Total Disbursed", value: "₱35,000.00", subtitle: "Confirmed payout amount" },
+          { id: "fund-left", label: "Fund Left", value: "₱15,000.00", subtitle: "Remaining from the allocated budget" },
         ],
         totalRecipients: 7,
         allocatedBudget: 50_000,
@@ -103,11 +113,11 @@ describe("ReportPreviewModal", () => {
       json: async () => ({
         ...previewPayload(),
         title: payoutReport.title,
-        summary: [
-          { label: "Unclaimed Scholars", value: 45 },
-          { label: "Allocated Budget", value: 1_000_000 },
-          { label: "Total Unclaimed Amount", value: 225_000 },
-          { label: "Fund Left", value: 985_000 },
+        summaryMetrics: [
+          { id: "unclaimed-scholars", label: "Unclaimed Scholars", value: 45, subtitle: "Scholars with unclaimed payouts" },
+          { id: "allocated-budget", label: "Allocated Budget", value: "₱1,000,000.00", subtitle: "Current semester budget" },
+          { id: "total-unclaimed", label: "Total Unclaimed Amount", value: "₱225,000.00", subtitle: "Amount awaiting claim" },
+          { id: "fund-left", label: "Fund Left", value: "₱985,000.00", subtitle: "Remaining from the allocated budget" },
         ],
         unclaimedCount: 45,
         totalUnclaimedAmount: 225_000,
@@ -137,7 +147,7 @@ describe("ReportPreviewModal", () => {
     expect(screen.queryByText("Claimed Amount")).not.toBeInTheDocument();
     expect(screen.getByText("Unclaimed Scholars").closest("div.grid")).toHaveClass(
       "lg:grid-cols-4",
-      "gap-3.5",
+      "bg-slate-50/70",
     );
     expect(screen.queryByText(/^Semester$/i, { selector: "p" })).not.toBeInTheDocument();
   });
@@ -215,7 +225,7 @@ describe("ReportPreviewModal", () => {
     render(<Harness />);
 
     await waitFor(() => expect(screen.getByText("Resident One")).toBeInTheDocument());
-    expect(screen.getByText("2026-2027 First Sem")).toBeInTheDocument();
+    expect(screen.getByText("2026-2027 First Semester")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filter by archive reason"), {
       target: { value: "deceased" },
     });

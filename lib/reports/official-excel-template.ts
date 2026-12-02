@@ -3,12 +3,17 @@ import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import ExcelJS from "exceljs";
+import type { IAnchor } from "exceljs";
 import type { ReportDataset, ReportRow } from "@/lib/report-dataset";
 
 const NAVY = "FF0F2942";
 const GRID = "FFD9E2EC";
 const STRIPE = "FFF5F8FB";
-const HEADER_ROW = 10;
+const HEADER_ROW = 8;
+const LETTERHEAD_ROW_HEIGHT = 22;
+const DEFAULT_COLUMN_WIDTH = 12;
+const colPx = (w: number) => Math.round((w || 10) * 7 + 5);
+const EMU_PER_PX = 9525;
 
 const LOGOS = {
   barangay: readFileSync(
@@ -49,18 +54,50 @@ function estimateRowHeight(values: unknown[], widths: number[]) {
   return Math.min(400, Math.max(24, maxLines * 15 + 8));
 }
 
+function pxToEmuAnchor(
+  targetX: number,
+  targetY: number,
+  colWidths: number[],
+  rowHeightPt: number,
+): IAnchor {
+  let accumulatedPx = 0;
+  let nativeCol = colWidths.length;
+  let nativeColOff = 0;
+  for (let index = 0; index < colWidths.length; index += 1) {
+    const columnPx = colPx(colWidths[index]);
+    if (accumulatedPx + columnPx > targetX) {
+      nativeCol = index;
+      nativeColOff = Math.round((targetX - accumulatedPx) * EMU_PER_PX);
+      break;
+    }
+    accumulatedPx += columnPx;
+  }
+  const rowHeightPx = rowHeightPt * (96 / 72);
+  const nativeRow = Math.floor(targetY / rowHeightPx);
+  return {
+    col: nativeCol,
+    row: nativeRow,
+    nativeCol,
+    nativeColOff,
+    nativeRow,
+    nativeRowOff: Math.round((targetY - nativeRow * rowHeightPx) * EMU_PER_PX),
+  };
+}
+
 function addLogo(
   workbook: ExcelJS.Workbook,
   worksheet: ExcelJS.Worksheet,
   base64: string,
-  col: number,
-  width: number,
-  height: number,
+  xPx: number,
+  yPx: number,
+  colWidths: number[],
+  rowHeightPt: number,
+  size: number,
 ) {
   const imageId = workbook.addImage({ base64, extension: "png" });
   worksheet.addImage(imageId, {
-    tl: { col, row: 0.25 },
-    ext: { width, height },
+    tl: pxToEmuAnchor(xPx, yPx, colWidths, rowHeightPt),
+    ext: { width: size, height: size },
     editAs: "oneCell",
   });
 }
@@ -72,9 +109,13 @@ export function applyOfficialSkReportTemplate(
   { generatedAt = new Date(), subtitle }: OfficialReportOptions = {},
 ) {
   const columnCount = Math.max(dataset.columns.length, 1);
-  const lastColumn = worksheet.getColumn(columnCount).letter;
+  const layoutColumnCount = Math.max(columnCount, 10);
+  const lastColumn = worksheet.getColumn(layoutColumnCount).letter;
   const widths = dataset.columns.map((column, index) => {
     const header = column.header.toLowerCase();
+    if (/sk voter/.test(header)) return 13;
+    if (/status/.test(header)) return 14;
+    if (/submitted date/.test(header)) return 16;
     const contentWidth = /email/.test(header)
       ? 34
       : /age group|classification/.test(header)
@@ -88,6 +129,12 @@ export function applyOfficialSkReportTemplate(
     key: column.key,
     width: widths[index],
   }));
+  for (let columnNumber = columnCount + 1; columnNumber <= layoutColumnCount; columnNumber += 1) {
+    worksheet.getColumn(columnNumber).width = DEFAULT_COLUMN_WIDTH;
+  }
+  const colWidths = Array.from({ length: layoutColumnCount }, (_, index) =>
+    worksheet.getColumn(index + 1).width ?? DEFAULT_COLUMN_WIDTH,
+  );
   worksheet.properties.defaultRowHeight = 24;
 
   const headerLines = [
@@ -97,63 +144,90 @@ export function applyOfficialSkReportTemplate(
     "BARANGAY PICO",
     "OFFICE OF THE SANGGUNIANG KABATAAN",
   ];
-  const centerStart = columnCount >= 6 ? 2 : 1;
-  const centerEnd = columnCount >= 6 ? columnCount - 2 : columnCount;
   headerLines.forEach((text, index) => {
     const rowNumber = index + 1;
-    if (centerStart < centerEnd) {
-      worksheet.mergeCells(rowNumber, centerStart, rowNumber, centerEnd);
-    }
-    const cell = worksheet.getCell(rowNumber, centerStart);
+    worksheet.mergeCells(rowNumber, 1, rowNumber, layoutColumnCount);
+    const cell = worksheet.getCell(rowNumber, 1);
     cell.value = text;
     cell.font = {
       name: "Times New Roman",
       size: index >= 3 ? 12 : 11,
-      bold: index >= 2,
+      bold: index >= 3,
       color: { argb: index === 4 ? "FFCC0000" : "FF000000" },
     };
     cell.alignment = { horizontal: "center", vertical: "middle" };
-    worksheet.getRow(rowNumber).height = 19;
+    worksheet.getRow(rowNumber).height = LETTERHEAD_ROW_HEIGHT;
   });
 
-  for (let column = 1; column <= columnCount; column += 1) {
+  for (let column = 1; column <= layoutColumnCount; column += 1) {
     const cell = worksheet.getCell(5, column);
     cell.border = {
       ...cell.border,
-      bottom: { style: "medium", color: { argb: "FF111111" } },
+      bottom: { style: "medium", color: { argb: "FF0F172A" } },
     };
   }
 
-  if (columnCount >= 4) {
-    addLogo(workbook, worksheet, LOGOS.barangay, 0.12, 68, 67);
-    addLogo(workbook, worksheet, LOGOS.sk, columnCount - 1.88, 68, 68);
-    addLogo(workbook, worksheet, LOGOS.bagongPilipinas, columnCount - 0.92, 63, 66);
-  } else {
-    addLogo(workbook, worksheet, LOGOS.barangay, 0.05, 42, 41);
-    addLogo(workbook, worksheet, LOGOS.sk, Math.max(0.35, columnCount - 0.8), 42, 42);
-    addLogo(workbook, worksheet, LOGOS.bagongPilipinas, Math.max(0.7, columnCount - 0.45), 39, 40);
-  }
+  const logoSize = 86;
+  const textHalfWidth = 165;
+  const sideGap = 28;
+  const logoGap = 16;
+  const colPixelWidths = colWidths.map(colPx);
+  const totalTableWidthPx = colPixelWidths.reduce((sum, width) => sum + width, 0);
+  const centerX = totalTableWidthPx / 2;
+  const leftLogoX = Math.max(8, centerX - textHalfWidth - sideGap - logoSize);
+  const skLogoX = centerX + textHalfWidth + sideGap;
+  const bpLogoX = skLogoX + logoSize + logoGap;
+  const totalHeaderHeightPx = 5 * LETTERHEAD_ROW_HEIGHT * (96 / 72);
+  const topY = Math.max(4, (totalHeaderHeightPx - logoSize) / 2);
+  addLogo(
+    workbook,
+    worksheet,
+    LOGOS.barangay,
+    leftLogoX,
+    topY,
+    colWidths,
+    LETTERHEAD_ROW_HEIGHT,
+    logoSize,
+  );
+  addLogo(
+    workbook,
+    worksheet,
+    LOGOS.sk,
+    skLogoX,
+    topY,
+    colWidths,
+    LETTERHEAD_ROW_HEIGHT,
+    logoSize,
+  );
+  addLogo(
+    workbook,
+    worksheet,
+    LOGOS.bagongPilipinas,
+    bpLogoX,
+    topY,
+    colWidths,
+    LETTERHEAD_ROW_HEIGHT,
+    logoSize,
+  );
 
-  worksheet.getRow(6).height = 8;
-  worksheet.mergeCells(`A7:${lastColumn}7`);
-  const titleCell = worksheet.getCell("A7");
+  worksheet.mergeCells(`A6:${lastColumn}6`);
+  const titleCell = worksheet.getCell("A6");
   titleCell.value = dataset.title.toLocaleUpperCase();
   titleCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: NAVY } };
-  titleCell.alignment = { horizontal: "center", vertical: "middle" };
-  worksheet.getRow(7).height = 25;
+  titleCell.alignment = { horizontal: "center", vertical: "bottom" };
+  worksheet.getRow(6).height = 28;
 
-  worksheet.mergeCells(`A8:${lastColumn}8`);
+  worksheet.mergeCells(`A7:${lastColumn}7`);
   const generatedLabel = new Intl.DateTimeFormat("en-PH", {
     dateStyle: "long",
     timeStyle: "short",
     timeZone: "Asia/Manila",
   }).format(generatedAt);
-  const subtitleCell = worksheet.getCell("A8");
+  const subtitleCell = worksheet.getCell("A7");
   subtitleCell.value = `${subtitle ?? dataset.note ?? "Official report"} • Generated ${generatedLabel}`;
   subtitleCell.font = { name: "Calibri", size: 10, color: { argb: "FF64748B" } };
-  subtitleCell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-  worksheet.getRow(8).height = 22;
-  worksheet.getRow(9).height = 8;
+  subtitleCell.alignment = { horizontal: "center", vertical: "top", wrapText: true };
+  worksheet.getRow(7).height = 22;
 
   const headerRow = worksheet.getRow(HEADER_ROW);
   dataset.columns.forEach((column, index) => {
@@ -170,7 +244,7 @@ export function applyOfficialSkReportTemplate(
     };
     if (column.numFmt) worksheet.getColumn(index + 1).numFmt = column.numFmt;
   });
-  headerRow.height = 32;
+  headerRow.height = 30;
 
   const addStyledDataRow = (reportRow: ReportRow, rowNumber: number, isTotal = false) => {
     const values = dataset.columns.map((column) => reportRow[column.key] ?? null);
@@ -208,7 +282,7 @@ export function applyOfficialSkReportTemplate(
   const lastDataRow = HEADER_ROW + dataset.rows.length + (dataset.grandTotalRow ? 1 : 0);
   worksheet.autoFilter = {
     from: { row: HEADER_ROW, column: 1 },
-    to: { row: Math.max(HEADER_ROW, lastDataRow), column: columnCount },
+    to: { row: HEADER_ROW, column: columnCount },
   };
   worksheet.views = [{ state: "frozen", ySplit: HEADER_ROW }];
 

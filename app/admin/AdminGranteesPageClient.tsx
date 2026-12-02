@@ -2,6 +2,7 @@
 
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CalendarClock } from "lucide-react";
 import { useAdminSearch } from "./AdminSearchContext";
 import { GranteeStatusTable, type GranteeTableRow } from "./grantees/GranteeStatusTable";
 import GraduationAction from "./grantees/[id]/GraduationAction";
@@ -124,6 +125,41 @@ export default function AdminGranteesPageClient({
   const [archiveRefreshFailed, setArchiveRefreshFailed] = useState(false);
   const [revocationNotice, setRevocationNotice] = useState<string | null>(null);
   const [revocationSuccess, setRevocationSuccess] = useState<string | null>(null);
+  const [deadlineCheckRunning, setDeadlineCheckRunning] = useState(false);
+  const [deadlineCheckNotice, setDeadlineCheckNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!deadlineCheckNotice) return;
+    const timeout = window.setTimeout(() => setDeadlineCheckNotice(null), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [deadlineCheckNotice]);
+
+  const runDeadlineCheck = async () => {
+    setDeadlineCheckRunning(true);
+    setDeadlineCheckNotice(null);
+    try {
+      const response = await fetch("/api/admin/skeap/compliance-deadlines", {
+        method: "POST",
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof result.error === "string" ? result.error : "Deadline check failed.",
+        );
+      }
+      const warningsSent =
+        typeof result.warningsSent === "number" ? result.warningsSent : 0;
+      setDeadlineCheckNotice(
+        `Deadline check complete: ${warningsSent} warning(s) sent`,
+      );
+    } catch (error) {
+      setDeadlineCheckNotice(
+        error instanceof Error ? error.message : "Deadline check failed.",
+      );
+    } finally {
+      setDeadlineCheckRunning(false);
+    }
+  };
 
   const handleRevokeGranteeRequest = (grantee: GranteeTableRow) => {
     setScholarshipCandidate(grantee);
@@ -218,7 +254,21 @@ export default function AdminGranteesPageClient({
               See the latest status, school program, and enrollment details for every approved grantee.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => void runDeadlineCheck()}
+            disabled={deadlineCheckRunning}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <CalendarClock className={`h-4 w-4 ${deadlineCheckRunning ? "animate-pulse" : ""}`} aria-hidden="true" />
+            {deadlineCheckRunning ? "Checking deadlines..." : "Run Deadline Check"}
+          </button>
         </header>
+        {deadlineCheckNotice ? (
+          <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            {deadlineCheckNotice}
+          </p>
+        ) : null}
 
         <GranteeStatusTable
           grantees={grantees}

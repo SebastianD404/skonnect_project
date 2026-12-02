@@ -116,12 +116,56 @@ describe("buildReportDataset", () => {
     ]);
     expect(dataset.rows).toHaveLength(4);
     expect(dataset.totalCount).toBe(4);
-    expect(dataset.summary).toEqual([
-      { label: "Total Records", value: 4 },
-      { label: "In-School Youth", value: 1 },
-      { label: "Out-of-School Youth", value: 3 },
-      { label: "Male / Female", value: "2 / 1" },
+    expect(dataset.summaryMetrics).toEqual([
+      {
+        id: "total-records",
+        label: "Total Records",
+        value: 4,
+        subtitle: "Records matching this report's filters",
+      },
+      {
+        id: "in-school-youth",
+        label: "In-School Youth",
+        value: 1,
+        subtitle: "25.0% of records",
+        progressPct: 25,
+        tone: "teal",
+      },
+      {
+        id: "out-of-school-youth",
+        label: "Out-of-School Youth",
+        value: 3,
+        subtitle: "75.0% of records",
+        progressPct: 75,
+        tone: "slate",
+      },
+      {
+        kind: "split",
+        id: "gender",
+        label: "Male / Female",
+        leftValue: 2,
+        rightValue: 1,
+        leftLabel: "Male",
+        rightLabel: "Female",
+        leftPct: 50,
+        rightPct: 25,
+      },
     ]);
+  });
+
+  it("uses zero percentages for census gender splits when there are no records", async () => {
+    mocks.memberQuery.mockResolvedValue([]);
+
+    const dataset = await buildReportDataset("full_kk_census", { filter: "all_approved" });
+
+    expect(dataset.summaryMetrics[3]).toMatchObject({
+      kind: "split",
+      id: "gender",
+      leftValue: 0,
+      rightValue: 0,
+      leftPct: 0,
+      rightPct: 0,
+    });
   });
 
   it("uses only current scholar fields and approved SKEAP application details", async () => {
@@ -208,11 +252,32 @@ describe("buildReportDataset", () => {
       totalDisbursed: 35_000,
       fundLeft: 15_000,
     });
-    expect(dataset.summary).toEqual([
-      { label: "Total Recipients", value: 7 },
-      { label: "Allocated Budget", value: 50_000 },
-      { label: "Total Disbursed", value: 35_000 },
-      { label: "Fund Left", value: 15_000 },
+    expect(dataset.summaryMetrics).toEqual([
+      {
+        id: "total-recipients",
+        label: "Total Recipients",
+        value: 7,
+        subtitle: "Recipients with confirmed payouts",
+      },
+      {
+        id: "allocated-budget",
+        label: "Allocated Budget",
+        value: "₱50,000.00",
+        subtitle: "Current semester budget",
+      },
+      {
+        id: "total-disbursed",
+        label: "Total Disbursed",
+        value: "₱35,000.00",
+        subtitle: "Confirmed payout amount",
+      },
+      {
+        id: "fund-left",
+        label: "Fund Left",
+        value: "₱15,000.00",
+        subtitle: "Remaining from the allocated budget",
+        tone: "teal",
+      },
     ]);
     expect(dataset.rows).toHaveLength(7);
     expect(dataset.rows[0].total).toBe(5_000);
@@ -326,11 +391,32 @@ describe("buildReportDataset", () => {
       allocatedBudget: 50_000,
       fundLeft: 30_000,
     });
-    expect(dataset.summary).toEqual([
-      { label: "Unclaimed Scholars", value: 3 },
-      { label: "Allocated Budget", value: 50_000 },
-      { label: "Total Unclaimed Amount", value: 17_000 },
-      { label: "Fund Left", value: 30_000 },
+    expect(dataset.summaryMetrics).toEqual([
+      {
+        id: "unclaimed-scholars",
+        label: "Unclaimed Scholars",
+        value: 3,
+        subtitle: "Scholars with unclaimed payouts",
+      },
+      {
+        id: "allocated-budget",
+        label: "Allocated Budget",
+        value: "₱50,000.00",
+        subtitle: "Current semester budget",
+      },
+      {
+        id: "total-unclaimed",
+        label: "Total Unclaimed Amount",
+        value: "₱17,000.00",
+        subtitle: "Amount awaiting claim",
+      },
+      {
+        id: "fund-left",
+        label: "Fund Left",
+        value: "₱30,000.00",
+        subtitle: "Remaining from the allocated budget",
+        tone: "teal",
+      },
     ]);
     expect(dataset.rows).toHaveLength(3);
     expect(dataset.rows.map(({ name }) => name)).toEqual([

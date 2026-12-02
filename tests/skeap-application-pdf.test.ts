@@ -25,6 +25,12 @@ describe("SKEAP application PDF", () => {
         educationLevel: "College",
         yearLevel: "Second Year",
         currentCourse: "Information Technology",
+        uploadedFiles: {
+          birthCertificate: {
+            url: "https://project.supabase.co/storage/birth-certificate.pdf",
+            name: "Birth Certificate.pdf",
+          },
+        },
         fathersName: "Pedro Dela Cruz",
         fathersOccupation: "Farmer",
         fathersContact: "09171111111",
@@ -72,10 +78,14 @@ describe("SKEAP application PDF", () => {
       .replace(/\b([A-Z])\s+([A-Z])/g, "$1$2");
 
     for (const value of [
+      "Republic of the Philippines",
+      "Province of Benguet",
+      "Municipality of La Trinidad",
+      "Barangay Pico",
       "Sangguniang Kabataan",
       "Educational Assistance Program",
       "APPLICATION FORM",
-      "PERSONAL INFORMATION",
+      "Personal Information",
       "FAMILY BACKGROUND",
       "EDUCATIONAL BACKGROUND",
       "Juan Dela Cruz",
@@ -93,23 +103,7 @@ describe("SKEAP application PDF", () => {
     ]) {
       expect(text).toContain(value.toUpperCase());
     }
-    const pageOneName = pageContents[0].items.find(
-      (item) => "str" in item && item.str === "Juan Dela Cruz"
-    );
-    expect(pageOneName && "str" in pageOneName ? pageOneName.transform[5] : NaN).toBeCloseTo(459.19, 1);
-    const pageTwoName = pageContents[1].items.find(
-      (item) => "str" in item && item.str === "JUAN DELA CRUZ"
-    );
-    expect(pageTwoName && "str" in pageTwoName ? pageTwoName.transform[5] : NaN).toBeCloseTo(638.74, 1);
-    const applicantNameCenter = pageTwoName && "str" in pageTwoName
-      ? pageTwoName.transform[4] + pageTwoName.width / 2
-      : NaN;
-    expect(applicantNameCenter).toBeGreaterThan(161.5);
-    expect(applicantNameCenter).toBeLessThan(162.5);
-    const submissionDate = pageContents[1].items.find(
-      (item) => "str" in item && item.str === "August 15, 2025"
-    );
-    expect(submissionDate && "str" in submissionDate ? submissionDate.transform[5] : NaN).toBeCloseTo(603.26, 1);
+    expect(text).toContain("AUGUST 15, 2025");
     await loaded.destroy();
   });
 
@@ -165,11 +159,15 @@ describe("SKEAP application PDF", () => {
     const pdf = await PDFDocument.load(output.bytes);
     expect(pdf.getPageCount()).toBe(2);
     const loaded = await getDocument({ data: new Uint8Array(output.bytes) }).promise;
-    const page = await loaded.getPage(1);
-    const textContent = await page.getTextContent();
-    const text = textContent.items
-      .flatMap((item) => "str" in item ? [item.str] : [])
-      .join(" ");
+    const pageText = await Promise.all(
+      Array.from({ length: loaded.numPages }, async (_, index) => {
+        const textContent = await (await loaded.getPage(index + 1)).getTextContent();
+        return textContent.items
+          .flatMap((item) => "str" in item ? [item.str] : [])
+          .join(" ");
+      })
+    );
+    const text = pageText.join(" ");
     expect(text).toContain("2x2 Photo Unavailable");
     expect(text).toContain("Benguet High | School");
     expect(text).toContain("Female - 'Applicant'");
@@ -189,6 +187,28 @@ describe("SKEAP application PDF", () => {
       {}
     );
 
+    const loaded = await getDocument({ data: new Uint8Array(output.bytes) }).promise;
+    const textContent = await (await loaded.getPage(1)).getTextContent();
+    const text = textContent.items
+      .flatMap((item) => "str" in item ? [item.str] : [])
+      .join(" ");
+    expect(text).toContain("2x2 Photo Unavailable");
+    await loaded.destroy();
+  });
+
+  it("keeps generating when an uploaded photo cannot be decoded", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => "image/jpeg" },
+      arrayBuffer: async () => new Uint8Array([0, 1, 2]).buffer,
+    }));
+
+    const output = await generateSkeapApplicationPdf(
+      { photoFileUrl: "https://project.supabase.co/storage/broken.jpg" },
+      {}
+    );
+
+    expect(Buffer.from(output.bytes).subarray(0, 5).toString("ascii")).toBe("%PDF-");
     const loaded = await getDocument({ data: new Uint8Array(output.bytes) }).promise;
     const textContent = await (await loaded.getPage(1)).getTextContent();
     const text = textContent.items

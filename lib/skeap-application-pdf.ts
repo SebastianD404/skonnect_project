@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   clip,
   endPath,
+  PageSizes,
   PDFDocument,
   popGraphicsState,
   pushGraphicsState,
@@ -15,7 +16,11 @@ import {
 } from "pdf-lib";
 import { formatSkeapPermanentAddress } from "@/lib/grantee-address";
 import { downloadPrivateDocument, getPrivateDocumentPath } from "@/lib/private-documents";
-import { getPhotoUploadGroup } from "@/lib/skeap-upload";
+import {
+  getAdditionalUploadGroups,
+  getCoreUploadGroups,
+  getPhotoUploadGroup,
+} from "@/lib/skeap-upload";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 
 type SkeapApplicationPdfInput = {
@@ -35,6 +40,8 @@ type SkeapApplicationPdfInput = {
   contactNumber?: string | null;
   emailAddress?: string | null;
   school?: string | null;
+  enrollmentFileUrl?: string | null;
+  reportCardFileUrl?: string | null;
   educationLevel?: string | null;
   yearLevel?: string | null;
   currentCourse?: string | null;
@@ -311,11 +318,417 @@ function fitFontSize(text: string, font: PDFFont, maxWidth: number) {
   return fontSize;
 }
 
+function hasErrorCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+async function embedApplicantPhoto(
+  pdf: PDFDocument,
+  application: SkeapApplicationPdfInput,
+  context: ApplicantPdfContext
+): Promise<PDFImage | null> {
+  const photoCandidates = Array.from(new Set([
+    getPhotoUploadGroup(application.uploadedFiles)?.url,
+    application.photoFileUrl,
+    context.avatarUrl,
+  ].flatMap((value) => typeof value === "string" && value.trim() ? [value.trim()] : [])));
+
+  try {
+    const photoAsset = await fetchProfilePhoto(photoCandidates);
+    if (!photoAsset) return null;
+    return photoAsset.contentType === "image/png"
+      ? await pdf.embedPng(photoAsset.bytes)
+      : await pdf.embedJpg(photoAsset.bytes);
+  } catch (error) {
+    console.warn("Unable to embed SKEAP applicant photo; generating the PDF without it.", error);
+    return null;
+  }
+}
+
+function applicationPdfFilename(
+  application: SkeapApplicationPdfInput,
+  context: ApplicantPdfContext,
+  applicantName: string
+) {
+  const fallbackName = application.applicantName?.trim() || context.fullName?.trim() || applicantName;
+  const fallbackParts = fallbackName.includes(",")
+    ? fallbackName.split(",").map((part) => part.trim())
+    : fallbackName.split(/\s+/).filter(Boolean);
+  const hasCommaName = fallbackName.includes(",");
+  const lastName = context.lastName || (hasCommaName ? fallbackParts[0] : fallbackParts.slice(1).join(" ")) || fallbackParts[0];
+  const firstName = context.firstName || (hasCommaName ? fallbackParts[1]?.split(/\s+/)[0] : fallbackParts[0]);
+  const safeFilenamePart = (value: string | undefined) =>
+    (value ?? "Applicant")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "Applicant";
+
+  return `SKEAP-Application-${safeFilenamePart(lastName)}-${safeFilenamePart(firstName)}.pdf`;
+}
+
+function wrapPdfText(text: string, font: PDFFont, fontSize: number, maxWidth: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
+      line = candidate;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = word;
+    if (font.widthOfTextAtSize(line, fontSize) > maxWidth) {
+      let fragment = "";
+      for (const character of line) {
+        if (font.widthOfTextAtSize(fragment + character, fontSize) > maxWidth && fragment) {
+          lines.push(fragment);
+          fragment = character;
+        } else {
+          fragment += character;
+        }
+      }
+      line = fragment;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : ["N/A"];
+}
+
+function drawFallbackField(
+  page: PDFPage,
+  label: string,
+  value: unknown,
+  x: number,
+  y: number,
+  width: number,
+  regular: PDFFont,
+  bold: PDFFont,
+  maxLines = 2
+) {
+  const labelText = toPdfSafeText(label, "");
+  const valueText = toPdfSafeText(value);
+  const valueSize = 9;
+  const lines = wrapPdfText(valueText, regular, valueSize, width);
+  const visibleLines = lines.slice(0, maxLines);
+  if (lines.length > maxLines) {
+    let lastLine = visibleLines[maxLines - 1] ?? "";
+    while (lastLine && regular.widthOfTextAtSize(`${lastLine}...`, valueSize) > width) {
+      lastLine = lastLine.slice(0, -1);
+    }
+    visibleLines[maxLines - 1] = `${lastLine}...`;
+  }
+  page.drawText(labelText.toLocaleUpperCase(), {
+    x,
+    y,
+    size: 7.5,
+    font: bold,
+    color: rgb(0.35, 0.4, 0.45),
+  });
+  page.drawText(visibleLines.join("\n"), {
+    x,
+    y: y - 13,
+    size: valueSize,
+    lineHeight: 11,
+    font: regular,
+    color: rgb(0.08, 0.12, 0.18),
+  });
+  page.drawLine({
+    start: { x, y: y - 34 },
+    end: { x: x + width, y: y - 34 },
+    thickness: 0.45,
+    color: rgb(0.8, 0.83, 0.86),
+  });
+}
+
+function drawSectionHeading(page: PDFPage, title: string, y: number, bold: PDFFont) {
+  page.drawText(toPdfSafeText(title).toLocaleUpperCase(), {
+    x: 42,
+    y,
+    size: 10,
+    font: bold,
+    color: rgb(0.04, 0.31, 0.37),
+  });
+  page.drawLine({
+    start: { x: 42, y: y - 5 },
+    end: { x: 553, y: y - 5 },
+    thickness: 0.8,
+    color: rgb(0.78, 0.83, 0.85),
+  });
+}
+
+function drawCenteredText(
+  page: PDFPage,
+  text: string,
+  y: number,
+  size: number,
+  font: PDFFont,
+  color = rgb(0.08, 0.12, 0.18)
+) {
+  const safeText = toPdfSafeText(text, "");
+  const fittedSize = fitFontSize(safeText, font, page.getWidth() - 84);
+  const actualSize = Math.min(size, fittedSize);
+  const textWidth = font.widthOfTextAtSize(safeText, actualSize);
+  page.drawText(safeText, {
+    x: (page.getWidth() - textWidth) / 2,
+    y,
+    size: actualSize,
+    font,
+    color,
+  });
+}
+
+async function generateProgrammaticApplicationPdf(
+  application: SkeapApplicationPdfInput,
+  context: ApplicantPdfContext
+) {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle("SKEAP Application Form");
+  pdf.setAuthor("Sangguniang Kabataan of Barangay Pico");
+  pdf.setSubject("Educational Assistance Program application");
+
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const applicantName = deriveApplicantName(application, context);
+  const firstPage = pdf.addPage(PageSizes.A4);
+  const officialHeader = [
+    "Republic of the Philippines",
+    "Province of Benguet",
+    "Municipality of La Trinidad",
+    "BARANGAY PICO",
+    "OFFICE OF THE SANGGUNIANG KABATAAN",
+  ];
+  officialHeader.forEach((line, index) => {
+    drawCenteredText(firstPage, line, 807 - index * 13, index === 4 ? 9 : 9.5, index === 4 ? bold : regular);
+  });
+  drawCenteredText(firstPage, "SKEAP APPLICATION FORM", 727, 14, bold);
+  drawCenteredText(firstPage, "Educational Assistance Program", 711, 9, regular, rgb(0.35, 0.4, 0.45));
+  drawSectionHeading(firstPage, "Applicant Information", 697, bold);
+
+  const photo = await embedApplicantPhoto(pdf, application, context);
+  const photoBox = { x: 409, y: 536, width: 144, height: 144 };
+  firstPage.drawRectangle({
+    ...photoBox,
+    borderColor: rgb(0.45, 0.5, 0.54),
+    borderWidth: 0.8,
+  });
+  if (photo) {
+    const scale = Math.min(photoBox.width / photo.width, photoBox.height / photo.height);
+    const width = photo.width * scale;
+    const height = photo.height * scale;
+    firstPage.drawImage(photo, {
+      x: photoBox.x + (photoBox.width - width) / 2,
+      y: photoBox.y + (photoBox.height - height) / 2,
+      width,
+      height,
+    });
+  } else {
+    drawCenteredText(firstPage, "2x2 Photo Unavailable", photoBox.y + 42, 8, regular, rgb(0.4, 0.43, 0.46));
+  }
+  drawCenteredText(firstPage, "2x2 ID Picture", photoBox.y - 13, 7.5, regular, rgb(0.4, 0.43, 0.46));
+
+  drawFallbackField(firstPage, "Full Name", applicantName, 42, 669, 350, regular, bold);
+  drawFallbackField(firstPage, "Email", context.email ?? application.emailAddress, 42, 630, 350, regular, bold);
+  drawFallbackField(firstPage, "Contact Number", context.contactNumber ?? application.contactNumber, 42, 591, 160, regular, bold);
+  drawFallbackField(firstPage, "Date of Birth", formattedDate(application.dateOfBirth), 212, 591, 180, regular, bold);
+  drawFallbackField(firstPage, "Age", context.age ?? application.age, 42, 552, 90, regular, bold);
+  drawFallbackField(firstPage, "Gender", context.gender ?? application.gender, 142, 552, 120, regular, bold);
+  drawFallbackField(firstPage, "Civil Status", context.civilStatus ?? application.civilStatus, 272, 552, 120, regular, bold);
+
+  const formattedAddress = formatSkeapPermanentAddress({
+    sitio: context.address?.sitio,
+    barangay: context.address?.barangay,
+    municipality: context.address?.municipality,
+    province: context.address?.province,
+    addressLine: context.address?.addressLine,
+  }, application.permanentAddress);
+  drawFallbackField(
+    firstPage,
+    "Permanent Address",
+    formattedAddress === "Not specified" ? "N/A" : formattedAddress,
+    42,
+    498,
+    511,
+    regular,
+    bold,
+    2
+  );
+  drawFallbackField(firstPage, "Place of Birth", application.placeOfBirth, 42, 451, 511, regular, bold);
+  drawSectionHeading(firstPage, "Education", 399, bold);
+  drawFallbackField(firstPage, "School", normalizeSkeapSchoolName(application.school ?? "N/A"), 42, 375, 300, regular, bold);
+  drawFallbackField(firstPage, "Education Level", application.educationLevel, 352, 375, 201, regular, bold);
+  drawFallbackField(firstPage, "Course", application.currentCourse, 42, 336, 300, regular, bold);
+  drawFallbackField(firstPage, "Year Level", application.yearLevel, 352, 336, 201, regular, bold);
+  firstPage.drawText(`Submitted: ${toPdfSafeText(formattedDate(application.submittedAt))}`, {
+    x: 42,
+    y: 278,
+    size: 8,
+    font: regular,
+    color: rgb(0.35, 0.4, 0.45),
+  });
+
+  const secondPage = pdf.addPage(PageSizes.A4);
+  drawCenteredText(secondPage, "SKEAP APPLICATION FORM - CONTINUED", 807, 12, bold);
+  drawSectionHeading(secondPage, "Family Background", 775, bold);
+  drawFallbackField(secondPage, "Father's Name", application.fathersName, 42, 750, 250, regular, bold);
+  drawFallbackField(secondPage, "Father's Occupation", application.fathersOccupation, 303, 750, 250, regular, bold);
+  drawFallbackField(secondPage, "Father's Contact", application.fathersContact, 42, 711, 250, regular, bold);
+  drawFallbackField(secondPage, "Mother's Name", application.mothersMaidenName, 303, 711, 250, regular, bold);
+  drawFallbackField(secondPage, "Mother's Occupation", application.mothersOccupation, 42, 672, 250, regular, bold);
+  drawFallbackField(secondPage, "Mother's Contact", application.mothersContact, 303, 672, 250, regular, bold);
+  drawFallbackField(secondPage, "Total Family Monthly Income", application.totalFamilyMonthlyIncome, 42, 633, 250, regular, bold);
+  drawFallbackField(secondPage, "Number of Dependents", application.numberOfDependents, 303, 633, 250, regular, bold);
+  drawFallbackField(
+    secondPage,
+    "Registered Voter",
+    checkedStatus(application.registeredVoter, context.registeredNationalVoter) === null
+      ? "N/A"
+      : checkedStatus(application.registeredVoter, context.registeredNationalVoter) ? "Yes" : "No",
+    42,
+    594,
+    250,
+    regular,
+    bold
+  );
+  drawFallbackField(
+    secondPage,
+    "Parent / Guardian Registered Voter",
+    application.parentGuardianRegisteredVoter === null || application.parentGuardianRegisteredVoter === undefined
+      ? "N/A"
+      : application.parentGuardianRegisteredVoter ? "Yes" : "No",
+    303,
+    594,
+    250,
+    regular,
+    bold
+  );
+  drawSectionHeading(secondPage, "Educational Background", 550, bold);
+
+  const education = parseEducationalBackground(application.schoolHistory ?? application.educationalBackground);
+  const history: Array<[
+    "elementary" | "highSchool" | "college" | "vocational",
+    string | null | undefined,
+    string | number | null | undefined,
+    string,
+  ]> = [
+    ["elementary", application.elementarySchool, application.elementaryYearGraduated, "Elementary"],
+    ["highSchool", application.highSchool, application.highSchoolYearGraduated, "High School"],
+    ["college", application.college, application.collegeYearGraduated, "College"],
+    ["vocational", application.vocational, application.vocationalYearGraduated, "Vocational"],
+  ];
+  history.forEach(([level, fallbackSchool, fallbackYear, label], index) => {
+    const y = 525 - index * 35;
+    drawFallbackField(
+      secondPage,
+      `${label} School`,
+      normalizeSkeapSchoolName(toPdfSafeText(educationalValue(education, level, "school", fallbackSchool))),
+      42,
+      y,
+      380,
+      regular,
+      bold
+    );
+    drawFallbackField(
+      secondPage,
+      "Year Graduated",
+      educationalValue(education, level, "year", fallbackYear),
+      432,
+      y,
+      121,
+      regular,
+      bold
+    );
+  });
+
+  drawSectionHeading(secondPage, "Submitted Documents", 375, bold);
+  const coreUploads = getCoreUploadGroups(application.uploadedFiles).map((group) => {
+    if (group.key === "enrollmentCertificate" && !group.url && application.enrollmentFileUrl) {
+      return { ...group, url: application.enrollmentFileUrl };
+    }
+    if (group.key === "gradeReport" && !group.url && application.reportCardFileUrl) {
+      return { ...group, url: application.reportCardFileUrl };
+    }
+    return group;
+  });
+  const photoUpload = getPhotoUploadGroup(application.uploadedFiles);
+  const uploads = [
+    ...coreUploads,
+    ...(photoUpload ? [photoUpload] : []),
+    ...getAdditionalUploadGroups(application.uploadedFiles),
+  ];
+  uploads.slice(0, 12).forEach((upload, index) => {
+    const status = upload.url ? "Submitted" : "Not submitted";
+    secondPage.drawText(`[${upload.url ? "x" : " "}] ${toPdfSafeText(upload.label)}: ${status}`, {
+      x: 48,
+      y: 351 - index * 15,
+      size: 8.5,
+      font: regular,
+      color: rgb(0.12, 0.16, 0.2),
+    });
+  });
+
+  secondPage.drawLine({
+    start: { x: 42, y: 117 },
+    end: { x: 280, y: 117 },
+    thickness: 0.7,
+    color: rgb(0.15, 0.18, 0.2),
+  });
+  secondPage.drawLine({
+    start: { x: 315, y: 117 },
+    end: { x: 553, y: 117 },
+    thickness: 0.7,
+    color: rgb(0.15, 0.18, 0.2),
+  });
+  secondPage.drawText(toPdfSafeText(applicantName.toLocaleUpperCase()), {
+    x: 42,
+    y: 101,
+    size: fitFontSize(toPdfSafeText(applicantName.toLocaleUpperCase()), regular, 238),
+    font: regular,
+    color: rgb(0.08, 0.12, 0.18),
+  });
+  secondPage.drawText("Signature over Printed Name of Applicant", {
+    x: 42,
+    y: 86,
+    size: 7,
+    font: regular,
+    color: rgb(0.45, 0.48, 0.5),
+  });
+  secondPage.drawText("Signature over Printed Name of SK Official", {
+    x: 315,
+    y: 86,
+    size: 7,
+    font: regular,
+    color: rgb(0.45, 0.48, 0.5),
+  });
+  secondPage.drawText("Barangay Ordinance No. 01", {
+    x: 42,
+    y: 58,
+    size: 7,
+    font: regular,
+    color: rgb(0.45, 0.48, 0.5),
+  });
+
+  return {
+    bytes: await pdf.save(),
+    filename: applicationPdfFilename(application, context, applicantName),
+  };
+}
+
 export async function generateSkeapApplicationPdf(
   application: SkeapApplicationPdfInput,
   context: ApplicantPdfContext = {}
 ) {
-  const pdf = await PDFDocument.load(readFileSync(TEMPLATE_PATH));
+  let templateBytes: Uint8Array;
+  try {
+    await access(TEMPLATE_PATH);
+    templateBytes = await readFile(TEMPLATE_PATH);
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) {
+      return generateProgrammaticApplicationPdf(application, context);
+    }
+    throw error;
+  }
+  const pdf = await PDFDocument.load(templateBytes);
   pdf.setTitle("SKEAP Application Form");
   pdf.setAuthor("Sangguniang Kabataan of Barangay Pico");
   pdf.setSubject("Educational Assistance Program application");

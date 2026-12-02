@@ -75,6 +75,7 @@ export type SubmissionSuccessType = "submitted" | "resubmitted" | null;
 export type GranteeDocumentsClientProps = {
   submissions: SubmissionItem[];
   canSubmit: boolean;
+  complianceDeadlineAt: string | null;
   academicTermWindow: AcademicTermWindow;
   academicTermSchedules: Array<{
     semester: string;
@@ -117,6 +118,18 @@ function formatTermWindowDate(value: string | null) {
     timeStyle: "short",
     timeZone: "Asia/Manila",
   }).format(new Date(value));
+}
+
+function getManilaDayNumber(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((item) => item.type === type)?.value);
+  return Math.floor(Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000);
 }
 
 function formatTermDate(value: string) {
@@ -310,6 +323,7 @@ async function extractSelectedFileText(file: File): Promise<string> {
 export default function GranteeDocumentsClient({
   submissions: initialSubmissions,
   canSubmit,
+  complianceDeadlineAt,
   academicTermWindow,
   academicTermSchedules,
   detectedTerm,
@@ -340,6 +354,19 @@ export default function GranteeDocumentsClient({
     ];
   }, [initialSubmissions, optimisticSubmission]);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const complianceDeadline = complianceDeadlineAt ? new Date(complianceDeadlineAt) : null;
+  const complianceDaysRemaining = complianceDeadline
+    ? getManilaDayNumber(complianceDeadline) - getManilaDayNumber(new Date(currentTime))
+    : null;
+  const formattedComplianceDueDate = complianceDeadline
+    ? new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        dateStyle: "long",
+      }).format(complianceDeadline)
+    : null;
+  const complianceDeadlineExpired = Boolean(
+    complianceDeadline && currentTime > complianceDeadline.getTime(),
+  );
   const [form, setForm] = useState<UploadState>(() => ({
     ...INITIAL_FORM,
     semester:
@@ -1008,6 +1035,20 @@ export default function GranteeDocumentsClient({
             {!canSubmit ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-700">
                 Submissions are temporarily unavailable because your grantee profile is incomplete. Please update your school and year level in Profile settings. You can still view your requirement history.
+              </div>
+            ) : null}
+            {complianceDeadline && formattedComplianceDueDate ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950"
+              >
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <p className="text-sm font-semibold leading-relaxed">
+                  {complianceDeadlineExpired
+                    ? `Submission deadline passed — Due ${formattedComplianceDueDate}, 11:59 PM PHT`
+                    : `Submit your CTC within ${complianceDaysRemaining} day(s) — Due ${formattedComplianceDueDate}, 11:59 PM PHT`}
+                </p>
               </div>
             ) : null}
 
