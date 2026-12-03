@@ -776,6 +776,10 @@ export default function KKProfilingForm({
 
   function getDocumentFailureMessage(key: ProfilingDocumentKey) {
     const state = documentVerificationState[key];
+    if (key === "front" || key === "back") {
+      if (state.reason === "NAME_MISMATCH") return "Details don't match form.";
+      if (state.reason === "UNREADABLE") return "Image too blurry. Retake photo.";
+    }
     if (state.reason === "NAME_MISMATCH") {
       return applicantFullName
         ? `Name on file doesn't match ${applicantFullName}.`
@@ -837,10 +841,10 @@ export default function KKProfilingForm({
       };
     }
     if (!idFiles.front) {
-      return { label: "Valid ID (Front)", message: "Upload the front side of a valid ID." };
+      return { label: "Valid ID (Front)", message: "Please upload a valid Front ID only." };
     }
     if (!idFiles.back) {
-      return { label: "Valid ID (Back)", message: "Upload the back side of a valid ID." };
+      return { label: "Valid ID (Back)", message: "Please upload a valid Back ID only." };
     }
 
     if (!idFiles.residency) {

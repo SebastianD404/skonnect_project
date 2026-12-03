@@ -195,21 +195,22 @@ const CLEAR_FRONT_ONLY_ID_TERMS = [
   "passport no",
 ];
 const UNREADABLE_BACK_ID_MESSAGE =
-  "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.";
+  "Image too blurry. Retake photo.";
+const UNREADABLE_ID_MESSAGE = "Image too blurry. Retake photo.";
+const INVALID_FRONT_ID_MESSAGE = "Please upload a valid Front ID only.";
+const INVALID_BACK_ID_MESSAGE = "Please upload a valid Back ID only.";
 const NON_ID_BACK_DOCUMENT_MESSAGES = {
-  residency:
-    "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
-  birthCertificate:
-    "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
-  academic:
-    "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
-  clearance:
-    "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+  residency: INVALID_BACK_ID_MESSAGE,
+  birthCertificate: INVALID_BACK_ID_MESSAGE,
+  academic: INVALID_BACK_ID_MESSAGE,
+  clearance: INVALID_BACK_ID_MESSAGE,
 } as const;
-const NO_BACK_ID_CUES_MESSAGE =
-  "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.";
+const NO_BACK_ID_CUES_MESSAGE = INVALID_BACK_ID_MESSAGE;
 const BACK_ID_BIRTHDATE_MISMATCH_MESSAGE =
-  "The birthdate on the back of this ID does not match the birthdate in your KK Profiling form.";
+  "Birthdate doesn't match form.";
+const FRONT_ID_BACKSIDE_MESSAGE = "Back ID detected. Upload Front ID.";
+const BACK_ID_FRONTSIDE_MESSAGE = "Front ID detected. Upload Back ID.";
+const ID_DETAILS_MISMATCH_MESSAGE = "Details don't match form.";
 const PROFILE_PICTURE_DOCUMENT_TERMS = [
   "to whom it may concern",
   "this is to certify",
@@ -505,8 +506,13 @@ export function validateRecognizedText(
   const normalizedDocumentType = normalizeDocumentType(documentType);
   const normalizedText = normalizeRecognizedText(text);
   if (!normalizedText) {
-    if (normalizedDocumentType === "back_id") {
-      return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
+    if (isIdDocument(normalizedDocumentType)) {
+      return unreadableResult(
+        normalizedText,
+        normalizedDocumentType === "back_id"
+          ? UNREADABLE_BACK_ID_MESSAGE
+          : UNREADABLE_ID_MESSAGE,
+      );
     }
     return unreadableResult(normalizedText);
   }
@@ -561,7 +567,7 @@ export function validateRecognizedText(
     if (hasFrontOnlyIndicators && matchedKeywords.length === 0) {
       return invalidResult(
         "Wrong Side",
-        "This looks like the front of your ID. Please upload the back side.",
+        BACK_ID_FRONTSIDE_MESSAGE,
         normalizedText,
         "FRONT_IMAGE_ON_BACK",
         "INVALID_DOCUMENT",
@@ -641,10 +647,28 @@ export function validateRecognizedText(
   }
 
   if (normalizedText.length < 10) {
-    return unreadableResult(normalizedText);
+    return unreadableResult(
+      normalizedText,
+      isIdDocument(normalizedDocumentType)
+        ? UNREADABLE_ID_MESSAGE
+        : UNREADABLE_DOCUMENT_MESSAGE,
+    );
   }
 
   if (isIdDocument(normalizedDocumentType)) {
+    if (
+      normalizedDocumentType === "front_id" &&
+      hasBackIdVerificationEvidence(text)
+    ) {
+      return invalidResult(
+        "Wrong ID Side",
+        FRONT_ID_BACKSIDE_MESSAGE,
+        normalizedText,
+        "BACK_IMAGE_IN_FRONT",
+        "INVALID_DOCUMENT",
+      );
+    }
+
     const matchedKeywords = findMatches(normalizedText, REQUIRED_ID_DOCUMENT_TERMS);
     if (
       hasAnyPhrase(normalizedText, RESIDENCY_DISQUALIFYING_TERMS) ||
@@ -653,7 +677,7 @@ export function validateRecognizedText(
     ) {
       return invalidResult(
         "Unrecognized Document",
-        "Upload the front side of a valid ID.",
+        INVALID_FRONT_ID_MESSAGE,
         normalizedText,
         "UNRECOGNIZED_DOCUMENT",
         "INVALID_DOCUMENT",
@@ -674,7 +698,7 @@ export function validateRecognizedText(
         return {
           ...invalidResult(
             "Name Mismatch",
-            "ID name must match your profile.",
+            ID_DETAILS_MISMATCH_MESSAGE,
             normalizedText,
             "NAME_MISMATCH",
             "NAME_MISMATCH",
@@ -1063,7 +1087,7 @@ export async function scanDocument(
     ) {
       return invalidResult(
         "Wrong Side",
-        "This looks like the front of your ID. Please upload the back side.",
+        BACK_ID_FRONTSIDE_MESSAGE,
         "",
         "FRONT_IMAGE_ON_BACK",
         "INVALID_DOCUMENT",
@@ -1080,7 +1104,10 @@ export async function scanDocument(
       confidence < MINIMUM_OCR_CONFIDENCE &&
       result.status === "success"
     ) {
-      return unreadableResult(result.text, "Text is unclear. Upload a clearer file.");
+      return unreadableResult(
+        result.text,
+        UNREADABLE_ID_MESSAGE,
+      );
     }
     return result;
   } catch (error) {

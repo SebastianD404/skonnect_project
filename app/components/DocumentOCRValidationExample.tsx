@@ -106,23 +106,48 @@ function getDocumentErrorMessage(strategy: OcrStrategy, errorCode?: string) {
   if (errorCode === "INVALID_FILE_FORMAT") return "Unsupported file format.";
   if (strategy === "profile-picture") return "Upload a 2x2 ID picture, not a document.";
   if (strategy === "validIdFront" || strategy === "front-id") {
-    return errorCode === "NAME_MISMATCH"
-      ? "ID name must match your profile."
-      : "Upload the front side of a valid ID.";
+    return getCompactIdErrorMessage(strategy, errorCode);
   }
   if (strategy === "validIdBack" || strategy === "back-id") {
-    return "Image is too blurry or dark to read. Please retake in brighter lighting.";
+    return getCompactIdErrorMessage(strategy, errorCode);
   }
   if (strategy === "birth-certificate") return "Upload a valid Birth Certificate.";
   if (strategy === "residency") return "Upload a Barangay Pico Certificate of Residency.";
   return "Upload a clear 2x2 ID picture.";
 }
 
+function isIdUploadStrategy(strategy: OcrStrategy) {
+  return (
+    strategy === "validIdFront" ||
+    strategy === "validIdBack" ||
+    strategy === "front-id" ||
+    strategy === "back-id"
+  );
+}
+
 export function getCompactIdErrorMessage(
   strategy: OcrStrategy,
   errorCode?: string,
+  reason?: DocumentVerificationFailureReason,
 ) {
-  return getDocumentErrorMessage(strategy, errorCode);
+  const isFrontId = strategy === "validIdFront" || strategy === "front-id";
+  if (errorCode === "SCANNER_UNAVAILABLE") return "Couldn't scan ID. Try again.";
+  if (
+    reason === "UNREADABLE" ||
+    ["LOW_CONFIDENCE", "INVALID_IMAGE"].includes(errorCode ?? "")
+  ) {
+    return "Image too blurry. Retake photo.";
+  }
+  if (isFrontId) {
+    if (errorCode === "BACK_IMAGE_IN_FRONT") return "Back ID detected. Upload Front ID.";
+    if (errorCode === "NAME_MISMATCH" || errorCode === "BIRTHDATE_MISMATCH") {
+      return "Details don't match form.";
+    }
+    return "Please upload a valid Front ID only.";
+  }
+  if (errorCode === "FRONT_IMAGE_ON_BACK") return "Front ID detected. Upload Back ID.";
+  if (errorCode === "BIRTHDATE_MISMATCH") return "Birthdate doesn't match form.";
+  return "Please upload a valid Back ID only.";
 }
 
 function getScannerDocumentType(strategy: OcrStrategy): ScannerDocumentType | null {
@@ -426,15 +451,19 @@ export function DocumentUploadCard({
         .map((name) => name?.trim())
         .filter(Boolean)
         .join(" ");
-      const errorMessage = failureReason === "UNREADABLE"
-        ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
-          ? result.message || "Text is unclear. Upload a clearer file."
-          : "Text is unclear. Upload a clearer file."
-        : failureReason === "NAME_MISMATCH"
-          ? applicantName
-            ? `Name on file doesn't match ${applicantName}.`
-            : "Name on file doesn't match your profile name."
-          : result.message || getDocumentErrorMessage(ocrStrategy, result.errorCode);
+      const errorMessage = isIdStrategy
+        ? getCompactIdErrorMessage(
+            ocrStrategy,
+            result.errorCode,
+            failureReason,
+          )
+        : failureReason === "UNREADABLE"
+          ? "Text is unclear. Upload a clearer file."
+          : failureReason === "NAME_MISMATCH"
+            ? applicantName
+              ? `Name on file doesn't match ${applicantName}.`
+              : "Name on file doesn't match your profile name."
+            : result.message || getDocumentErrorMessage(ocrStrategy, result.errorCode);
       const nextAttemptNumber = failureReason
         ? countFailure
           ? onFailedOcrAttempt?.(failureReason) ?? attemptCount + 1
@@ -453,9 +482,7 @@ export function DocumentUploadCard({
             ? "For Manual Verification"
             : "Manual Review"
           : isValid && isIdStrategy
-            ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
-              ? result.status === "success" ? "Verified" : "For Verification"
-              : "For Verification"
+            ? "For Verification"
             : isValid
               ? result.badgeText
               : undefined,
@@ -487,7 +514,9 @@ export function DocumentUploadCard({
             });
     } catch {
       if (generation !== generationRef.current) return;
-      const errorMessage = "Text is unclear. Upload a clearer file.";
+      const errorMessage = isIdUploadStrategy(ocrStrategy)
+        ? getCompactIdErrorMessage(ocrStrategy, "SCANNER_UNAVAILABLE", "UNREADABLE")
+        : "Text is unclear. Upload a clearer file.";
       const reason: DocumentVerificationFailureReason = "UNREADABLE";
       const nextAttemptNumber = countFailure
         ? onFailedOcrAttempt?.(reason) ?? attemptCount + 1
@@ -511,7 +540,7 @@ export function DocumentUploadCard({
           }
         : {
             status: "error",
-            errorMessage: "Text is unclear. Upload a clearer file.",
+            errorMessage,
             reason,
             extractedText: "",
             attemptNumber: nextAttemptNumber,
@@ -647,9 +676,7 @@ export function DocumentUploadCard({
           ? "For Manual Verification"
           : "Manual Review"
         : isValid && isIdStrategy
-          ? isBackIdStrategy
-            ? result?.status === "success" ? "Verified" : "For Verification"
-            : "For Verification"
+          ? "For Verification"
           : isValid
             ? result?.badgeText
             : undefined,
@@ -726,19 +753,20 @@ export function DocumentUploadCard({
       ocrStrategy === "back-id");
   const compactIdFeedbackMessage = displayedVerificationState.status === "manual_review_fallback"
     ? "Saved for manual SK review."
-    : displayedVerificationState.reason === "UNREADABLE" &&
-        (ocrStrategy === "validIdBack" || ocrStrategy === "back-id")
-      ? verificationErrorMessage
-      : displayedVerificationState.reason === "UNREADABLE"
-        ? "Photo is unclear. Try again."
-    : verificationErrorMessage;
+    : verificationError
+      ? verificationError
+      : getCompactIdErrorMessage(
+          ocrStrategy,
+          ocrStatus.errorCode,
+          displayedVerificationState.reason,
+        );
   const feedbackMessage = isCompactIdCard
     ? compactIdFeedbackMessage
     : displayedVerificationState.status === "manual_review_fallback"
       ? MANUAL_REVIEW_MESSAGE
       : verificationErrorMessage;
   const feedbackTextClass = isCompactIdCard
-    ? "max-w-full px-2 text-center text-[11px] font-medium leading-tight text-white line-clamp-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
+    ? "max-w-full px-3 text-center text-xs leading-snug line-clamp-2 font-medium text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
     : "line-clamp-1 max-w-full text-xs font-medium leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]";
   const cardHeightClass = compact
     ? "h-32 min-h-32"
@@ -836,19 +864,13 @@ export function DocumentUploadCard({
                 </span>
               ) : null}
               {displayedVerificationState.status === "verified" ? (
-                ocrStrategy === "validIdBack" && ocrStatus.badgeText === "Verified" ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 shadow-sm">
-                    Verified
-                  </span>
-                ) : (
-                  <span
-                    title="This file still requires in-person verification at the barangay."
-                    className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D5C] shadow-sm"
-                  >
-                    <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
-                    For Verification
-                  </span>
-                )
+                <span
+                  title="This file still requires in-person verification at the barangay."
+                  className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D5C] shadow-sm"
+                >
+                  <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
+                  For Verification
+                </span>
               ) : null}
               {displayedVerificationState.status === "manual_review_fallback" ? (
                 <>

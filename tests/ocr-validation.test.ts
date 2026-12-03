@@ -124,7 +124,7 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("error");
     expect(result.message).toBe(
-      "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.",
+      "Please upload a valid Back ID only.",
     );
   });
 
@@ -133,7 +133,7 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("error");
     expect(result.message).toBe(
-      "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.",
+      "Please upload a valid Back ID only.",
     );
   });
 
@@ -145,7 +145,7 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("error");
     expect(result.errorCode).toBe("FRONT_IMAGE_ON_BACK");
-    expect(result.message).toBe("This looks like the front of your ID. Please upload the back side.");
+    expect(result.message).toBe("Front ID detected. Upload Back ID.");
   });
 
   it("detects an exact duplicate front image before running OCR", async () => {
@@ -154,7 +154,7 @@ describe("browser OCR document validation", () => {
     const result = await scanDocument(back, "validIdBack", { frontImageFile: front });
 
     expect(result.errorCode).toBe("FRONT_IMAGE_ON_BACK");
-    expect(result.message).toBe("This looks like the front of your ID. Please upload the back side.");
+    expect(result.message).toBe("Front ID detected. Upload Back ID.");
   });
 
   it("gives a specific retake message for backs with too little readable text", () => {
@@ -162,7 +162,7 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("UNREADABLE");
     expect(result.message).toBe(
-      "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.",
+      "Image too blurry. Retake photo.",
     );
   });
 
@@ -186,6 +186,16 @@ describe("browser OCR document validation", () => {
     expect(specimenCard.errorCode).toBe("FRONT_IMAGE_ON_BACK");
     expect(unrelatedCertificate.status).toBe("error");
     expect(unrelatedCertificate.reason).toBe("INVALID_DOCUMENT");
+  });
+
+  it("rejects back-side cues in the front slot with concise feedback", () => {
+    const result = validateRecognizedText(
+      "front_id",
+      "REPUBLIC OF THE PHILIPPINES IDENTIFICATION CARD. SIGNATURE. PROPERTY OF THE BEARER.",
+    );
+
+    expect(result.errorCode).toBe("BACK_IMAGE_IN_FRONT");
+    expect(result.message).toBe("Back ID detected. Upload Front ID.");
   });
 
   it("recognizes positive cues with common OCR character substitutions", () => {
@@ -239,7 +249,7 @@ describe("browser OCR document validation", () => {
 
     expect(result.errorCode).toBe("BIRTHDATE_MISMATCH");
     expect(result.message).toBe(
-      "The birthdate on the back of this ID does not match the birthdate in your KK Profiling form.",
+      "Birthdate doesn't match form.",
     );
   });
 
@@ -278,19 +288,19 @@ describe("browser OCR document validation", () => {
   it.each([
     [
       "CERTIFICATE OF RESIDENCY. PUNONG BARANGAY. BONAFIDE RESIDENT.",
-      "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
+      "Please upload a valid Back ID only.",
     ],
     [
       "CERTIFICATE OF LIVE BIRTH. MUNICIPAL CIVIL REGISTRAR.",
-      "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
+      "Please upload a valid Back ID only.",
     ],
     [
       "CERTIFICATE OF ENROLLMENT. OFFICIAL RECEIPT. ASSESSMENT FORM.",
-      "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
+      "Please upload a valid Back ID only.",
     ],
     [
       "BARANGAY CLEARANCE. POLICE CLEARANCE. NBI CLEARANCE.",
-      "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+      "Please upload a valid Back ID only.",
     ],
   ])("rejects non-ID documents before positive cues: %s", (text, message) => {
     const result = validateRecognizedText(

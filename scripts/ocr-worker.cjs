@@ -108,7 +108,7 @@ const BACK_ID_TERMS = [
 const NON_ID_BACK_DOCUMENTS = [
   {
     terms: ["CERTIFICATE OF RESIDENCY", "PUNONG BARANGAY", "BONAFIDE RESIDENT", "BONA FIDE RESIDENT"],
-    message: "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
+    message: "Please upload a valid Back ID only.",
   },
   {
     terms: [
@@ -117,7 +117,7 @@ const NON_ID_BACK_DOCUMENTS = [
       "OFFICE OF THE CIVIL REGISTRAR",
       "LIVE BIRTH",
     ],
-    message: "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
+    message: "Please upload a valid Back ID only.",
   },
   {
     terms: [
@@ -128,20 +128,20 @@ const NON_ID_BACK_DOCUMENTS = [
       "OFFICIAL RECEIPT",
       "ASSESSMENT FORM",
     ],
-    message: "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
+    message: "Please upload a valid Back ID only.",
   },
   {
     terms: ["BARANGAY CLEARANCE", "POLICE CLEARANCE", "NBI CLEARANCE"],
-    message: "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+    message: "Please upload a valid Back ID only.",
   },
 ];
 
 const UNREADABLE_BACK_ID_MESSAGE =
-  "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.";
+  "Image too blurry. Retake photo.";
 const NO_BACK_ID_CUES_MESSAGE =
-  "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.";
+  "Please upload a valid Back ID only.";
 const FRONT_SIDE_MESSAGE =
-  "This looks like the front of your ID. Please upload the back side.";
+  "Front ID detected. Upload Back ID.";
 
 const CERTIFICATE_TERMS = [
   "Certificate of Residency",

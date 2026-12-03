@@ -35,17 +35,41 @@ describe("document OCR strategies", () => {
   });
 
   it("uses the requested feedback for rejected compact ID uploads", () => {
+    const messages = [
+      getCompactIdErrorMessage("front-id", "UNRECOGNIZED_DOCUMENT"),
+      getCompactIdErrorMessage("back-id", "UNRECOGNIZED_DOCUMENT"),
+      getCompactIdErrorMessage("front-id", "SCANNER_UNAVAILABLE"),
+      getCompactIdErrorMessage("validIdFront", "LOW_CONFIDENCE"),
+      getCompactIdErrorMessage("validIdBack", "FRONT_IMAGE_ON_BACK"),
+      getCompactIdErrorMessage("validIdFront", "BACK_IMAGE_IN_FRONT"),
+      getCompactIdErrorMessage("validIdBack", "BIRTHDATE_MISMATCH"),
+      getCompactIdErrorMessage("validIdFront", "NAME_MISMATCH"),
+    ];
+    expect(messages.every((message) => message.length <= 38)).toBe(true);
+
     expect(getCompactIdErrorMessage("front-id", "UNRECOGNIZED_DOCUMENT")).toBe(
-      "Upload the front side of a valid ID.",
+      "Please upload a valid Front ID only.",
     );
-    expect(getCompactIdErrorMessage("back-id", "WRONG_DOCUMENT_SIDE")).toBe(
-      "Upload the back side of a valid ID.",
+    expect(getCompactIdErrorMessage("back-id", "UNRECOGNIZED_DOCUMENT")).toBe(
+      "Please upload a valid Back ID only.",
     );
     expect(getCompactIdErrorMessage("front-id", "SCANNER_UNAVAILABLE")).toBe(
-      "Upload the front side of a valid ID.",
+      "Couldn't scan ID. Try again.",
     );
     expect(getCompactIdErrorMessage("validIdFront", "LOW_CONFIDENCE")).toBe(
-      "Upload the front side of a valid ID.",
+      "Image too blurry. Retake photo.",
+    );
+    expect(getCompactIdErrorMessage("validIdBack", "FRONT_IMAGE_ON_BACK")).toBe(
+      "Front ID detected. Upload Back ID.",
+    );
+    expect(getCompactIdErrorMessage("validIdFront", "BACK_IMAGE_IN_FRONT")).toBe(
+      "Back ID detected. Upload Front ID.",
+    );
+    expect(getCompactIdErrorMessage("validIdBack", "BIRTHDATE_MISMATCH")).toBe(
+      "Birthdate doesn't match form.",
+    );
+    expect(getCompactIdErrorMessage("validIdFront", "NAME_MISMATCH")).toBe(
+      "Details don't match form.",
     );
   });
 });

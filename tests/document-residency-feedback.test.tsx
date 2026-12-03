@@ -307,12 +307,12 @@ describe("document upload feedback", () => {
 
     await waitFor(() => {
       expect(scanDocument).toHaveBeenCalledWith(file, "validIdFront", expect.any(Object));
-      expect(screen.getByText("Verified")).toBeTruthy();
+      expect(screen.getByText("For Verification")).toBeTruthy();
+      expect(screen.queryByText("Verified")).toBeNull();
       expect(onOcrStateChange).toHaveBeenCalledWith(
         expect.objectContaining({ status: "success", badgeText: "For Verification" }),
       );
     });
-    expect(screen.queryByText("For Verification")).toBeNull();
     expect(container.firstElementChild?.className).toContain("border border-slate-200");
     expect(container.firstElementChild?.className).not.toContain("border-dashed");
   });
@@ -373,13 +373,56 @@ describe("document upload feedback", () => {
     });
   });
 
+  it("uses the same For Verification badge for a passing Back ID", async () => {
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "ID back verified.",
+      isValid: true,
+      matchedKeywords: ["signature", "property of"],
+      text: "SIGNATURE. PROPERTY OF THE BEARER.",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:back-id-verified"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const { container } = render(
+      <DocumentUploadCard
+        title="Back"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdBack"
+        onUpload={vi.fn()}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Back ID upload input not found");
+
+    fireEvent.change(input, {
+      target: { files: [new File(["back"], "id-back.png", { type: "image/png" })] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("For Verification")).toBeTruthy();
+      expect(screen.queryByText("Verified")).toBeNull();
+    });
+    expect(container.querySelector(".lucide-clock-3")).toBeTruthy();
+  });
+
   it("shows ID validation feedback below both compact ID previews", async () => {
     vi.mocked(scanDocument)
       .mockResolvedValueOnce({
         success: false,
         status: "error",
         badgeText: "Invalid Document",
-        message: "Upload the front side of a valid ID.",
+        message: "Please upload a valid Front ID only.",
         isValid: false,
         matchedKeywords: [],
         text: "Easage Pass Grade First Semester",
@@ -390,7 +433,7 @@ describe("document upload feedback", () => {
         success: false,
         status: "error",
         badgeText: "Invalid Document",
-        message: "Upload the back side of a valid ID.",
+        message: "Please upload a valid Back ID only.",
         isValid: false,
         matchedKeywords: [],
         text: "Easage Pass Grade First Semester",
@@ -424,12 +467,16 @@ describe("document upload feedback", () => {
     fireEvent.change(inputs[0], { target: { files: [file] } });
     fireEvent.change(inputs[1], { target: { files: [file] } });
 
-    const frontMessage = await screen.findByText("Upload the front side of a valid ID.");
-    const backMessage = await screen.findByText("Upload the back side of a valid ID.");
+    const frontMessage = await screen.findByText("Please upload a valid Front ID only.");
+    const backMessage = await screen.findByText("Please upload a valid Back ID only.");
     expect(frontMessage.className).toContain("line-clamp-2");
-    expect(frontMessage.className).toContain("text-[9px]");
+    expect(frontMessage.className).toContain("text-xs");
+    expect(frontMessage.className).toContain("px-3");
+    expect(frontMessage.className).not.toContain("truncate");
     expect(backMessage.className).toContain("line-clamp-2");
-    expect(backMessage.className).toContain("text-[9px]");
+    expect(backMessage.className).toContain("text-xs");
+    expect(backMessage.className).toContain("px-3");
+    expect(backMessage.className).not.toContain("truncate");
     expect(screen.getByRole("button", { name: /Preview Back:/ })).toBeTruthy();
     expect(container.querySelectorAll(".h-32.min-h-32")).toHaveLength(2);
   });
@@ -521,13 +568,13 @@ describe("document upload feedback", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Photo is unclear. Try again.",
+      "Image too blurry. Retake photo.",
     );
     expect(screen.getByText("Unreadable File")).toBeTruthy();
     expect(screen.queryByText("For Verification")).toBeNull();
     expect(onVerificationStateChange).toHaveBeenLastCalledWith(expect.objectContaining({
       status: "error",
-      errorMessage: "Text is unclear. Upload a clearer file.",
+      errorMessage: "Image too blurry. Retake photo.",
       reason: "UNREADABLE",
     }));
   });
@@ -562,7 +609,7 @@ describe("document upload feedback", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Photo is unclear. Try again.",
+      "Couldn't scan ID. Try again.",
     );
     expect(screen.getByText("Unreadable File")).toBeTruthy();
   });
@@ -619,6 +666,9 @@ describe("document upload feedback", () => {
       matchedKeywords: ["Identification"],
       text: "REPUBLIC OF THE PHILIPPINES IDENTIFICATION CARD MARIA SANTOS",
     });
-    await waitFor(() => expect(screen.getByText("Verified")).toBeTruthy());
+    await waitFor(() => {
+      expect(screen.getByText("For Verification")).toBeTruthy();
+      expect(screen.queryByText("Verified")).toBeNull();
+    });
   });
 });
