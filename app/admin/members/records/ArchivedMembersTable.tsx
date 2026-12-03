@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { getExactAge } from "@/lib/skeap-age";
 import { normalizeAdminTablePageSize } from "@/lib/admin-pagination";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import { SkeletonBar } from "@/app/admin/components/AdminSkeletonPrimitives";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import {
@@ -217,19 +218,23 @@ export function ArchivedMembersTable({
         />
       ) : null}
       <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <label className="relative block w-full sm:w-80">
-          <span className="sr-only">Filter archived KK youth by name, email, classification, or archive reason</span>
+        <div className="relative block w-full sm:w-80">
+          <label htmlFor="archived-kk-youth-search" className="sr-only">
+            Filter archived KK youth by name, email, classification, or archive reason
+          </label>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
+            id="archived-kk-youth-search"
             type="search"
             value={query}
             aria-busy={isLoading}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter by name, email, classification, or reason..."
             title="Filters archived KK youth profiles"
-            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
           />
-        </label>
+          <AdminSearchClearButton query={query} onClear={() => setQuery("")} />
+        </div>
       </div>
       {isLoading ? (
         <span role="status" aria-live="polite" className="sr-only">

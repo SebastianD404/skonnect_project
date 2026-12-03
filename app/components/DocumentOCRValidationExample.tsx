@@ -109,7 +109,7 @@ function getDocumentErrorMessage(strategy: OcrStrategy, errorCode?: string) {
       : "Upload the front side of a valid ID.";
   }
   if (strategy === "validIdBack" || strategy === "back-id") {
-    return "Upload the back side of a valid ID.";
+    return "Image is too blurry or dark to read. Please retake in brighter lighting.";
   }
   if (strategy === "birth-certificate") return "Upload a valid Birth Certificate.";
   if (strategy === "residency") return "Upload a Barangay Pico Certificate of Residency.";
@@ -429,9 +429,9 @@ export function DocumentUploadCard({
           : attemptCount
         : undefined;
       const manualReviewFallback = Boolean(
-        (result.status === "needs_review" && result.isValid && isReadable) ||
-          (failureReason && nextAttemptNumber !== undefined && nextAttemptNumber >= 3),
+        failureReason && nextAttemptNumber !== undefined && nextAttemptNumber >= 3,
       );
+      const acceptedForVerification = isValid && result.status === "needs_review";
       const accepted = isValid || manualReviewFallback;
       if (isValid) onOcrPass?.();
       const state: DocumentOCRState = {
@@ -441,13 +441,15 @@ export function DocumentUploadCard({
             ? "For Manual Verification"
             : "Manual Review"
           : isValid && isIdStrategy
-            ? "For Verification"
+            ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
+              ? result.status === "success" ? "Verified" : "For Verification"
+              : "For Verification"
             : isValid
               ? result.badgeText
               : undefined,
         message: manualReviewFallback ? MANUAL_REVIEW_MESSAGE : isValid ? result.message : errorMessage,
         errorCode: result.errorCode,
-        manualReviewRequired: manualReviewFallback,
+        manualReviewRequired: manualReviewFallback || acceptedForVerification,
         text: extractedText,
         parsedDates: result.parsedDates,
         birthdateMatched: result.birthdateMatched,
@@ -685,9 +687,7 @@ export function DocumentUploadCard({
   const dropzoneStateClasses = selectedFile
     ? `${displayedVerificationState.status === "scanning"
         ? "border-2 border-sky-400 animate-pulse"
-        : "border border-slate-200"} ${isCompactIdCard
-          ? "bg-white p-1.5 text-left"
-          : hasImageBackground
+        : "border border-slate-200"} ${hasImageBackground
           ? isProfilePicturePreview
             ? "bg-transparent"
             : "bg-cover bg-center bg-no-repeat"
@@ -721,7 +721,7 @@ export function DocumentUploadCard({
           if (file) void processFile(file);
         }}
         className={`group relative flex ${cardHeightClass} flex-col items-center justify-center overflow-hidden rounded-xl text-center transition-colors duration-200 ${dropzoneStateClasses}`}
-        style={hasImageBackground && previewUrl && !isProfilePicturePreview && !isCompactIdCard
+        style={hasImageBackground && previewUrl && !isProfilePicturePreview
           ? { backgroundImage: `url("${previewUrl}")` }
           : undefined}
       >
@@ -748,84 +748,7 @@ export function DocumentUploadCard({
             void processFile(file);
           }}
         />
-        {selectedFile && isCompactIdCard ? (
-          <div className="flex h-full min-h-0 w-full flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-1">
-              <FormFieldLabel required={required} className="shrink-0 text-[11px] font-semibold leading-tight text-slate-900">
-                {title}
-              </FormFieldLabel>
-              <span
-                className="min-w-0 flex-1 truncate text-right text-[9px] leading-tight text-slate-500"
-                title={selectedFile.name}
-              >
-                {displayFileName} · {formatFileSize(selectedFile.size)}
-              </span>
-              <button
-                type="button"
-                onClick={removeFile}
-                aria-label={`Remove ${title}`}
-                title={`Remove ${title}`}
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsPreviewOpen(true)}
-              aria-label={`Preview ${title}: ${selectedFile.name}`}
-              className="relative min-h-0 w-full flex-1 cursor-zoom-in overflow-hidden rounded-md border border-slate-200 bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
-              {previewUrl && !isPdf ? (
-                <Image
-                  src={previewUrl}
-                  alt={`${title} preview`}
-                  fill
-                  unoptimized
-                  className="object-contain"
-                />
-              ) : (
-                <FileText className="mx-auto h-6 w-6 text-slate-400" aria-hidden="true" />
-              )}
-            </button>
-            <div className="min-h-0 shrink-0 text-center">
-              {displayedVerificationState.status === "scanning" ? (
-                <span role="status" className="inline-flex items-center gap-1 text-[9px] font-medium text-sky-700">
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  Scanning document...
-                </span>
-              ) : displayedVerificationState.status === "verified" ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-semibold text-emerald-700">
-                  Verified
-                </span>
-              ) : displayedVerificationState.status === "manual_review_fallback" ? (
-                <div>
-                  <span role="status" className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-800">
-                    <Clock3 className="h-3 w-3" aria-hidden="true" />
-                    For Manual Verification
-                  </span>
-                  <p className="text-[9px] leading-tight text-slate-600">Saved for manual SK review.</p>
-                </div>
-              ) : displayedVerificationState.status === "error" ? (
-                <div>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[9px] font-semibold text-rose-700">
-                    <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    {verificationErrorBadge ?? (displayedVerificationState.reason === "NAME_MISMATCH"
-                      ? "Name Mismatch"
-                      : displayedVerificationState.reason === "UNREADABLE"
-                        ? "Unreadable File"
-                        : "Invalid Document")}
-                  </span>
-                  <p role="alert" className="line-clamp-2 text-[9px] font-medium leading-tight text-rose-700">
-                    {compactIdFeedbackMessage}
-                  </p>
-                </div>
-              ) : helperText ? (
-                <p className="truncate text-[9px] leading-tight text-slate-500">{helperText}</p>
-              ) : null}
-            </div>
-          </div>
-        ) : selectedFile ? (
+        {selectedFile ? (
           <div className="relative z-10 flex w-full flex-1 flex-col items-center justify-center">
             <button
               type="button"
@@ -854,13 +777,19 @@ export function DocumentUploadCard({
                 </span>
               ) : null}
               {displayedVerificationState.status === "verified" ? (
-                <span
-                  title="This file still requires in-person verification at the barangay."
-                  className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D5C] shadow-sm"
-                >
-                  <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
-                  For Verification
-                </span>
+                ocrStrategy === "validIdBack" && ocrStatus.badgeText === "Verified" ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 shadow-sm">
+                    Verified
+                  </span>
+                ) : (
+                  <span
+                    title="This file still requires in-person verification at the barangay."
+                    className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-100/95 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D5C] shadow-sm"
+                  >
+                    <Clock3 className="h-3 w-3 text-cyan-800" aria-hidden="true" />
+                    For Verification
+                  </span>
+                )
               ) : null}
               {displayedVerificationState.status === "manual_review_fallback" ? (
                 <>
@@ -906,7 +835,7 @@ export function DocumentUploadCard({
               onClick={removeFile}
               aria-label={`Remove ${title}`}
               title={`Remove ${title}`}
-              className="absolute right-2 top-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-slate-600 shadow-sm transition-colors hover:bg-white hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
+              className="absolute right-2 top-2 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-slate-600 shadow-sm transition-colors hover:bg-white hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
             >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -935,12 +864,10 @@ export function DocumentUploadCard({
             ) : null}
           </label>
         )}
-        {selectedFile && !isCompactIdCard ? (
+        {selectedFile ? (
           <div
             aria-hidden="true"
-            className={`absolute inset-0 z-0 rounded-xl ${
-              displayedVerificationState.status === "error" ? "bg-slate-900/72" : "bg-slate-900/55"
-            }`}
+            className="absolute inset-0 z-0 rounded-xl bg-slate-900/60 backdrop-blur-[1px]"
           />
         ) : null}
         {displayedVerificationState.status === "scanning" ? (

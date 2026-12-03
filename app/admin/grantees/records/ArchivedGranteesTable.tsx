@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Eye, FileText, Search } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminPaginationControls from "../../AdminPaginationControls";
 import ExitClearanceViewer from "./ExitClearanceViewer";
 
@@ -72,10 +73,13 @@ export default function ArchivedGranteesTable({
   return (
     <>
       <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <label className="relative block w-full sm:w-80">
-          <span className="sr-only">Filter archived grantees by name, email, school, or remarks</span>
+        <div className="relative block w-full sm:w-80">
+          <label htmlFor="archived-grantee-search" className="sr-only">
+            Filter archived grantees by name, email, school, or remarks
+          </label>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input
+            id="archived-grantee-search"
             type="search"
             value={searchQuery}
             onChange={(event) => {
@@ -84,9 +88,16 @@ export default function ArchivedGranteesTable({
             }}
             placeholder="Filter by name, email, or classification..."
             title="Filters archived grantee profiles"
-            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
           />
-        </label>
+          <AdminSearchClearButton
+            query={searchQuery}
+            onClear={() => {
+              setCurrentPage(1);
+              setSearchQuery("");
+            }}
+          />
+        </div>
 
         <p className="text-xs font-medium text-slate-500">Graduated scholars only</p>
       </div>

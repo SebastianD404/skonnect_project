@@ -6,7 +6,6 @@ import { promisify } from "util";
 import { NextResponse } from "next/server";
 import { hasExplicitBackIdSideEvidence, parseOcrWorkerOutput } from "../../../lib/ocrWorker";
 import { doesOcrTextMatchName } from "../../../lib/ocrNameVerification";
-import { verifyBackIdBirthdate } from "../../../lib/verifyBackIdBirthdate";
 import { validateRecognizedText } from "@/lib/ocrValidation";
 import { SKEAP_UPLOAD_KEY } from "@/lib/skeap-upload";
 import {
@@ -101,6 +100,21 @@ function getFriendlyValidationResponse(documentType: DocumentType, result: { suc
     };
   }
 
+  if (documentType === "back_id") {
+    const validation = validateRecognizedText("back_id", trimmedText);
+    return {
+      success: validation.isValid,
+      status: validation.status === "UNREADABLE" ? "error" : validation.status,
+      badgeText: validation.badgeText,
+      message: validation.message,
+      isValid: validation.isValid,
+      matchedKeywords: validation.matchedKeywords,
+      text: trimmedText,
+      error: result.error,
+      errorCode: validation.errorCode,
+    };
+  }
+
   if (result.isValid) {
     return {
       success: true,
@@ -172,7 +186,6 @@ export async function POST(request: Request) {
     const documentType = formData.get("documentType");
     const firstName = String(formData.get("firstName") ?? "").trim();
     const lastName = String(formData.get("lastName") ?? "").trim();
-    const profileBirthDate = String(formData.get("profileBirthDate") ?? formData.get("birthDate") ?? "").trim();
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -425,29 +438,6 @@ export async function POST(request: Request) {
         }
 
         return NextResponse.json({ ...response, nameMatched: true });
-      }
-
-      // Back-side birthdate verification: if client provided a profile birthdate,
-      // attempt to parse dates from the OCR text and verify a match.
-      if (documentType === "back_id" && profileBirthDate && response.success && response.isValid) {
-        const birthCheck = verifyBackIdBirthdate(result.text, profileBirthDate);
-        if (!birthCheck.isValid) {
-          return NextResponse.json(
-            {
-              ...response,
-              success: false,
-              status: "error",
-              badgeText: "Birthdate Mismatch",
-              message: birthCheck.message,
-              isValid: false,
-              error: undefined,
-              parsedDates: birthCheck.parsedDates ?? [],
-            },
-            { status: 400 }
-          );
-        }
-
-        return NextResponse.json({ ...response, birthdateMatched: true, parsedDates: birthCheck.parsedDates });
       }
 
       return NextResponse.json({ ...response, nameMatched: documentType === "front_id" ? Boolean(firstName && lastName) : undefined });

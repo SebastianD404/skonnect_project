@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CheckCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, CornerUpLeft, Eye, FileCheck2, FileText, Loader2, RefreshCcw, RefreshCw, Search, Send, X, type LucideIcon } from "lucide-react";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import RejectApplicationModal from "./RejectApplicationModal";
 import SkeapApplicationFormModal from "@/components/SkeapApplicationFormModal";
 import { useSkeapApplicationPdfDownload } from "@/components/useSkeapApplicationPdfDownload";
@@ -2102,18 +2103,12 @@ export default function SkeapApplicationsClient({
                     value={searchQuery}
                     onChange={(event) => handleQueueSearchChange(event.target.value)}
                     placeholder="Filter queue or search all records..."
-                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-600 focus:bg-white focus:outline-none"
+                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-600 focus:bg-white focus:outline-none"
                   />
-                  {searchQuery ? (
-                    <button
-                      type="button"
-                      onClick={() => handleQueueSearchChange("")}
-                      aria-label="Clear queue search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  ) : null}
+                  <AdminSearchClearButton
+                    query={searchQuery}
+                    onClear={() => handleQueueSearchChange("")}
+                  />
                 </div>
                 {refreshError ? (
                   <p role="alert" className="text-xs leading-5 text-rose-700">{refreshError}</p>

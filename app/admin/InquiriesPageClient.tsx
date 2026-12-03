@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Clock, Inbox, RotateCcw, Search, Send, TrendingDown, TrendingUp } from "lucide-react";
 import { useAdminSearch } from "./AdminSearchContext";
 import type { TimePeriod } from "./DashboardHeaderWrapper";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 
 function extractUrls(text: string) {
   const urlRegex = /https?:\/\/[\w\-./?=&%]+/g;
@@ -566,16 +567,21 @@ export default function InquiriesPageClient({
       <div className="flex h-[min(720px,calc(100vh-390px))] min-h-[480px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <aside className={`${selectedInquiry ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col bg-slate-50/50 md:w-[350px] md:border-r md:border-slate-200`}>
           <div className="space-y-3 border-b border-slate-200 bg-white p-4">
-            <label className="relative block">
+            <div className="relative block">
+              <label htmlFor="inquiry-thread-search" className="sr-only">
+                Search inquiries or email
+              </label>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="inquiry-thread-search"
                 type="search"
                 placeholder="Search inquiries or email..."
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-slate-100 py-2 pl-9 pr-3 text-xs text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900"
+                className="w-full rounded-lg border border-slate-200 bg-slate-100 py-2 pl-9 pr-9 text-xs text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900"
               />
-            </label>
+              <AdminSearchClearButton query={searchQuery} onClear={() => setSearchQuery("")} />
+            </div>
             <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
               {INQUIRY_FILTERS.map((filter) => (
                 <button
@@ -794,16 +800,21 @@ export default function InquiriesPageClient({
 
       <div className="hidden flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
         <div className="flex flex-col items-center justify-between gap-4 border-b border-slate-100 bg-white p-4 sm:flex-row sm:p-5">
-          <label className="relative block w-full sm:w-80">
+          <div className="relative block w-full sm:w-80">
+            <label htmlFor="inquiry-table-search" className="sr-only">
+              Search subject, message, or email
+            </label>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              id="inquiry-table-search"
               type="search"
               placeholder="Search subject, message, email..."
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
+              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
             />
-          </label>
+            <AdminSearchClearButton query={searchQuery} onClear={() => setSearchQuery("")} />
+          </div>
           <div className="flex w-full shrink-0 items-center overflow-x-auto rounded-xl bg-slate-100 p-1 sm:w-auto">
             {INQUIRY_FILTERS.map((filter) => (
               <button

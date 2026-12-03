@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Filter, Loader2 } from "lucide-react";
 import { useRegistryMembersSearchStatus } from "./RegistryMembersSearchStatus";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 
 const classificationOptions = [
   { label: "In School Youth", value: "In school Youth" },
@@ -149,6 +150,13 @@ export function RegistryMembersFilterBar({
     updateUrl(nextFilters);
   };
 
+  const clearSearch = () => {
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    const nextFilters = { ...filters, search: "" };
+    setFilters(nextFilters);
+    updateUrl(nextFilters);
+  };
+
   const activeFilterCount = [
     filters.classification,
     filters.skVoter,
@@ -163,9 +171,12 @@ export function RegistryMembersFilterBar({
 
   return (
     <div className="flex w-full flex-nowrap items-center gap-2 border-b border-slate-100 bg-slate-50/50 p-4 sm:gap-4">
-      <label className="relative block min-w-0 flex-1 sm:max-w-sm">
-        <span className="sr-only">Search profiles by name, email, or sitio</span>
+      <div className="relative block min-w-0 flex-1 sm:max-w-sm">
+        <label htmlFor="registry-members-search" className="sr-only">
+          Search profiles by name, email, or sitio
+        </label>
         <input
+          id="registry-members-search"
           type="search"
           value={filters.search}
           onChange={(event) => {
@@ -180,9 +191,10 @@ export function RegistryMembersFilterBar({
           title="Search profiles by name, email, or address"
           aria-label="Search profiles by name, email, or sitio"
           aria-busy={searchStatus?.isSearching ?? false}
-          className="h-9 w-full rounded-full border border-slate-200 bg-white px-4 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+          className="h-9 w-full rounded-full border border-slate-200 bg-white pl-4 pr-9 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
         />
-      </label>
+        <AdminSearchClearButton query={filters.search} onClear={clearSearch} />
+      </div>
       <div className="relative shrink-0">
         <button
           ref={filterButtonRef}

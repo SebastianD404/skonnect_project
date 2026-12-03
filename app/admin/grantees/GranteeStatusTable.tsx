@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Archive, Eye, GraduationCap, Loader2, Search, X } from "lucide-react";
+import { Archive, Eye, GraduationCap, Loader2, Search } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { AcademicJourneyNode } from "@/lib/academic-journey";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import { SkeletonBar } from "../components/AdminSkeletonPrimitives";
 import AdminTablePaginationFooter from "../AdminTablePaginationFooter";
 import AcademicJourneyHoverCard from "./AcademicJourneyHoverCard";
@@ -325,18 +326,9 @@ export function GranteeStatusTable({
             placeholder="Search name, email, or school..."
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            className="w-full sm:w-80 rounded-full border border-slate-200 bg-white py-2 pl-10 pr-10 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
+            className="w-full sm:w-80 rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
           />
-          {query.length > 0 ? (
-            <button
-              type="button"
-              onClick={onClearSearch}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          ) : null}
+          <AdminSearchClearButton query={query} onClear={onClearSearch} />
         </div>
       </div>
 

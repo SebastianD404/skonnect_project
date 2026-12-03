@@ -186,7 +186,7 @@ const ID_BACK_TERMS = [
 ];
 const FRONT_ONLY_ID_TERMS = ["student number", "date of birth"];
 const UNREADABLE_BACK_ID_MESSAGE =
-  "Image is too dark or blurry to read. Please retake the back of your ID in brighter lighting.";
+  "Image is too blurry or dark to read. Please retake in brighter lighting.";
 const PROFILE_PICTURE_DOCUMENT_TERMS = [
   "to whom it may concern",
   "this is to certify",
@@ -274,7 +274,14 @@ export function hasBackIdVerificationEvidence(text: string) {
 }
 
 function normalizeBackIdText(text: string) {
-  return text.toUpperCase().replace(/0/g, "O").replace(/1/g, "I").replace(/C/g, "G").replace(/\s+/g, " ").trim();
+  return text
+    .toUpperCase()
+    .replace(/0/g, "O")
+    .replace(/1/g, "I")
+    .replace(/C/g, "G")
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function findBackIdMatches(text: string) {
@@ -349,6 +356,9 @@ export function validateRecognizedText(
   const normalizedDocumentType = normalizeDocumentType(documentType);
   const normalizedText = normalizeRecognizedText(text);
   if (!normalizedText) {
+    if (normalizedDocumentType === "back_id") {
+      return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
+    }
     return unreadableResult(normalizedText);
   }
 
@@ -382,8 +392,15 @@ export function validateRecognizedText(
   if (normalizedDocumentType === "back_id") {
     const readableCharacters = normalizedText.replace(/[^a-z0-9]/g, "").length;
     const matchedKeywords = findBackIdMatches(text);
-    const hasFrontOnlyHeaders = hasPhraseAfterBackIdNormalization(text, FRONT_ONLY_ID_TERMS);
-    if (hasFrontOnlyHeaders && matchedKeywords.length === 0) {
+    const hasRepublicIdHeader =
+      hasPhraseAfterBackIdNormalization(text, ["republic of the philippines"]) &&
+      hasPhraseAfterBackIdNormalization(text, ["identification card"]);
+    const hasFrontOnlyHeaders =
+      hasPhraseAfterBackIdNormalization(text, FRONT_ONLY_ID_TERMS) || hasRepublicIdHeader;
+    const distinctiveBackMatches = matchedKeywords.filter(
+      (match) => !["philippines", "card", "id no"].includes(match),
+    );
+    if (hasFrontOnlyHeaders && distinctiveBackMatches.length === 0) {
       return invalidResult(
         "Wrong Side",
         "This looks like the front of your ID. Please upload the back side.",
@@ -392,19 +409,7 @@ export function validateRecognizedText(
         "INVALID_DOCUMENT",
       );
     }
-    if (
-      hasAnyPhrase(normalizedText, RESIDENCY_DISQUALIFYING_TERMS) ||
-      hasAnyPhrase(normalizedText, ID_DISQUALIFYING_TERMS)
-    ) {
-      return invalidResult(
-        "Unrecognized Document",
-        "Upload the back side of a valid ID.",
-        normalizedText,
-        "UNRECOGNIZED_DOCUMENT",
-        "INVALID_DOCUMENT",
-      );
-    }
-    if (readableCharacters < 15) {
+    if (readableCharacters < 12) {
       return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
     }
 
@@ -417,7 +422,7 @@ export function validateRecognizedText(
       ? ["Applicant surname"]
       : [];
     const confidenceCues = [...new Set([...matchedKeywords, ...localityMatches, ...surnameMatches])];
-    if (confidenceCues.length >= 2 || (confidenceCues.length >= 1 && readableCharacters >= 35)) {
+    if (confidenceCues.length >= 1) {
       return {
         success: true,
         status: "success",
@@ -429,7 +434,7 @@ export function validateRecognizedText(
         extractedText: normalizedText,
       };
     }
-    if (readableCharacters >= 15) {
+    if (readableCharacters >= 12) {
       return {
         success: true,
         status: "needs_review",
@@ -878,7 +883,12 @@ export async function scanDocument(
       return unreadableResult(text);
     }
     const result = validateRecognizedText(normalizedDocumentType, text, options);
-    if (isId && confidence < MINIMUM_OCR_CONFIDENCE && result.status === "success") {
+    if (
+      isId &&
+      normalizedDocumentType !== "back_id" &&
+      confidence < MINIMUM_OCR_CONFIDENCE &&
+      result.status === "success"
+    ) {
       if (normalizedDocumentType === "back_id" && text.replace(/[^a-z0-9]/gi, "").length >= 20) {
         return {
           ...result,

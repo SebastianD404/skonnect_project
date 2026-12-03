@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FileText, GraduationCap, Search, X } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminPaginationControls from "../AdminPaginationControls";
 import GraduationAction from "../grantees/[id]/GraduationAction";
 
@@ -112,18 +113,9 @@ export default function ExitClearancesPageClient({
                 placeholder="Search name, email, or school..."
                 value={searchQuery}
                 onChange={(event) => changeSearch(event.target.value)}
-                className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-10 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
+                className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-sm text-slate-700 shadow-sm outline-none placeholder:text-slate-400 transition-colors focus:border-cyan-500"
               />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => changeSearch("")}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              ) : null}
+              <AdminSearchClearButton query={searchQuery} onClear={() => changeSearch("")} />
             </div>
           </div>
 
@@ -276,14 +268,17 @@ export default function ExitClearancesPageClient({
               <label htmlFor="walk-in-scholar-search" className="sr-only">
                 Search active scholars
               </label>
-              <input
-                id="walk-in-scholar-search"
-                type="search"
-                value={walkInSearchQuery}
-                onChange={(event) => setWalkInSearchQuery(event.target.value)}
-                placeholder="Search name, email, or school..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
-              />
+              <div className="relative">
+                <input
+                  id="walk-in-scholar-search"
+                  type="search"
+                  value={walkInSearchQuery}
+                  onChange={(event) => setWalkInSearchQuery(event.target.value)}
+                  placeholder="Search name, email, or school..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-9 text-sm outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                />
+                <AdminSearchClearButton query={walkInSearchQuery} onClear={() => setWalkInSearchQuery("")} />
+              </div>
             </div>
             <div className="min-h-24 flex-1 overflow-y-auto p-2">
               {filteredWalkInCandidates.length ? (

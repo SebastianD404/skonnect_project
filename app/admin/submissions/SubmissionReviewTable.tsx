@@ -26,6 +26,7 @@ import { formatDate } from "@/lib/utils";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import type { GradeReportDiagnostics } from "@/lib/grade-report-parser";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminPaginationControls from "../AdminPaginationControls";
 
 interface SubmissionRow {
@@ -929,6 +930,14 @@ export default function SubmissionReviewTable() {
     setIsLoading(true);
   }
 
+  function changeQueueSearch(value: string) {
+    setQuery(value);
+    setPage(1);
+    setSelectedSubmissionId(null);
+    setIsMobileReviewOpen(false);
+    setIsLoading(true);
+  }
+
   function updateDraft(submissionId: string, updates: Partial<ReviewDraft>) {
     setReviewDrafts((current) => ({
       ...current,
@@ -1451,23 +1460,21 @@ export default function SubmissionReviewTable() {
             </div>
 
             <div className="shrink-0 border-b border-slate-100 bg-white p-3">
-              <label className="relative block">
-                <span className="sr-only">Search grantee, school or semester</span>
+              <div className="relative block">
+                <label htmlFor="submission-review-search" className="sr-only">
+                  Search grantee, school or semester
+                </label>
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="submission-review-search"
                   type="search"
                   placeholder="Search grantee, school or semester..."
                   value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setPage(1);
-                    setSelectedSubmissionId(null);
-                    setIsMobileReviewOpen(false);
-                    setIsLoading(true);
-                  }}
-                  className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-cyan-600 focus:bg-white"
+                  onChange={(event) => changeQueueSearch(event.target.value)}
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-9 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-cyan-600 focus:bg-white"
                 />
-              </label>
+                <AdminSearchClearButton query={query} onClear={() => changeQueueSearch("")} />
+              </div>
             </div>
 
             <div className="custom-scroll custom-scroll-visible min-h-0 flex-1 overflow-y-scroll p-2.5">

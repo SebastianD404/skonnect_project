@@ -11,6 +11,7 @@ import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { DEFAULT_SKEAP_MAX_SLOTS } from "@/lib/skeap-capacity-constants";
 import { buildPhysicalVerificationWindowNoticeBody } from "@/lib/skeap-physical-verification";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminApplicationDocumentsModal from "@/components/admin/AdminApplicationDocumentsModal";
 import AdminPaginationControls from "../AdminPaginationControls";
 
@@ -918,7 +919,14 @@ export default function SkeapWaitlistClient({
               }}
               placeholder="Filter waitlist by name or email..."
               aria-label="Filter waitlist by name or email"
-              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs text-slate-700 shadow-sm outline-none placeholder:text-slate-400 focus:border-cyan-500"
+              className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-xs text-slate-700 shadow-sm outline-none placeholder:text-slate-400 focus:border-cyan-500"
+            />
+            <AdminSearchClearButton
+              query={searchQuery}
+              onClear={() => {
+                setSearchQuery("");
+                setPage(1);
+              }}
             />
           </div>
           <button

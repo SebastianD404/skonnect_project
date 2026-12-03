@@ -14,6 +14,7 @@ import { matchesAccountingNameQuery } from "@/lib/accounting-name-search";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { createBrowserClient } from "@/lib/supabase/browser";
 import { ADMIN_TABLE_PAGE_SIZES } from "@/lib/admin-pagination";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminPaginationControls from "../AdminPaginationControls";
 // If you have shadcn/ui components installed, replace the native select below
 // with shadcn's `Select` imports, e.g.:
@@ -837,8 +838,15 @@ export default function AdminAccountingClient() {
                   setCurrentPage(1);
                 }}
                 placeholder="Search name, email, or account name"
-                className="w-full rounded-2xl border border-transparent bg-white px-4 py-3 pl-11 text-sm text-slate-900 outline-none shadow-md focus:border-sky-300 focus:ring-2 focus:ring-sky-50"
+                className="w-full rounded-2xl border border-transparent bg-white py-3 pl-11 pr-9 text-sm text-slate-900 outline-none shadow-md focus:border-sky-300 focus:ring-2 focus:ring-sky-50"
                 aria-label="Search grantees by name, email, or account name"
+              />
+              <AdminSearchClearButton
+                query={query}
+                onClear={() => {
+                  setQuery("");
+                  setCurrentPage(1);
+                }}
               />
             </div>
           </div>

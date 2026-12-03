@@ -5,6 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Search, X } from "lucide-react";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { isKKMemberAgeOutReason } from "@/lib/kk-member-archive";
 import { KKProfilingRowActions } from "./KKProfilingRowActions";
@@ -158,6 +159,14 @@ export function KKProfilingRegistrationsTable({
   const searchParams = useSearchParams();
   const activeTableQuery = pageSearch?.query ?? tableQuery;
   const setActiveTableQuery = pageSearch?.setQuery ?? setTableQuery;
+  const clearTableSearch = () => {
+    setActiveTableQuery("");
+    if (pageSearch) return;
+
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("page", "1");
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
   const cellPadding = fitContainer
     ? showMemberRoleColumn ? "whitespace-nowrap px-3 py-3.5" : "whitespace-nowrap px-3.5 py-3.5"
     : "whitespace-nowrap px-6 py-4";
@@ -344,18 +353,22 @@ export function KKProfilingRegistrationsTable({
             {controlBar ?? (
             <div className={`relative flex flex-col items-stretch justify-between gap-3 border-b border-slate-100 bg-slate-50/50 p-4 sm:flex-row sm:items-center ${fitContainer ? "z-40" : ""}`}>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                <label className="relative block w-full sm:w-80">
-                  <span className="sr-only">Filter the current profiling table</span>
+                <div className="relative block w-full sm:w-80">
+                  <label htmlFor="profiling-registrations-search" className="sr-only">
+                    Filter the current profiling table
+                  </label>
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
+                    id="profiling-registrations-search"
                     type="search"
                     value={activeTableQuery}
                     onChange={(event) => setActiveTableQuery(event.target.value)}
                     placeholder="Filter by name, email, or classification..."
                     title="Filters rows in the current table view"
-                    className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs text-slate-700 shadow-sm outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10 placeholder:text-slate-400"
+                    className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-xs text-slate-700 shadow-sm outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10 placeholder:text-slate-400"
                   />
-                </label>
+                  <AdminSearchClearButton query={activeTableQuery} onClear={clearTableSearch} />
+                </div>
               </div>
               {exportMenu ?? (exportHref ? (
                 <AdminExportButton

@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, Edit2, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AddKnowledgeChunkModal, {
   type NewKnowledgeBaseDocument,
 } from "@/app/admin/knowledge-base/AddKnowledgeChunkModal";
@@ -142,14 +143,17 @@ export default function KnowledgeBaseAudit({
     <section>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="sr-only" htmlFor="knowledge-base-search">Search knowledge base</label>
-        <input
-          id="knowledge-base-search"
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search text, category, language, or ID prefix (e.g. 319f23dd)..."
-          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 sm:max-w-xl"
-        />
+        <div className="relative w-full sm:max-w-xl">
+          <input
+            id="knowledge-base-search"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search text, category, language, or ID prefix (e.g. 319f23dd)..."
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-4 pr-9 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
+          />
+          <AdminSearchClearButton query={query} onClear={() => setQuery("")} />
+        </div>
         <div className="flex justify-end">
           <AddKnowledgeChunkModal onCreated={addDocument} />
         </div>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { formatDate } from "@/lib/utils";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -255,16 +256,21 @@ export function DashboardSubmissionTable({ submissions, totalCount }: Props) {
           </div>
 
           <div className="flex flex-1 flex-wrap items-center gap-3 md:justify-end">
-            <label className="relative block flex-1 min-w-[260px]">
+            <div className="relative block flex-1 min-w-[260px]">
+              <label htmlFor="dashboard-submission-search" className="sr-only">
+                Search by grantee, school, or semester
+              </label>
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="dashboard-submission-search"
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search by grantee, school or semester"
-                className="w-full rounded-full border border-slate-200 bg-slate-50 py-3 pl-12 pr-4 text-sm text-slate-700 outline-none transition focus:border-[#0a2540] focus:ring-2 focus:ring-[#0a2540]/10"
+                className="w-full rounded-full border border-slate-200 bg-slate-50 py-3 pl-12 pr-9 text-sm text-slate-700 outline-none transition focus:border-[#0a2540] focus:ring-2 focus:ring-[#0a2540]/10"
               />
-            </label>
+              <AdminSearchClearButton query={query} onClear={() => setQuery("")} />
+            </div>
             <button
               type="button"
               className="inline-flex items-center gap-2 rounded-xl bg-[#0F3D5C] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0D2E47]"

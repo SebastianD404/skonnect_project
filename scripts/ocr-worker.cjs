@@ -65,6 +65,16 @@ const FRONT_ID_TERMS = [
   "School",
 ];
 
+const CLEAR_FRONT_ID_TERMS = [
+  "Photo",
+  "Nationality",
+  "Height",
+  "Weight",
+  "License No",
+  "Expiration Date",
+  "Passport No",
+];
+
 const BACK_ID_TERMS = [
   "Magnetic Stripe",
   "Stripe Code",
@@ -163,6 +173,7 @@ async function main() {
     if (documentType === "front_id" || documentType === "back_id") {
       const genericMatches = findMatches(rawText, ID_KEYWORDS);
       const frontMatches = findMatches(rawText, FRONT_ID_TERMS);
+      const clearFrontMatches = findMatches(rawText, CLEAR_FRONT_ID_TERMS);
       const backMatches = findMatches(rawText, BACK_ID_TERMS);
       // A school ID may legitimately mention Pico or Barangay Pico. Only
       // certificate-specific wording should exclude it from ID validation.
@@ -172,7 +183,6 @@ async function main() {
 
       const hasGenericId = genericMatches.length >= 2;
       const isFrontId = frontMatches.length >= 1;
-      const isBackId = backMatches.length >= 1;
       const hasSchoolIdText = /\b(student|college|university|school|id no\.?|id\s*no\.?|id number)\b/i.test(rawText);
       const hasIdSignal = hasGenericId || hasSchoolIdText;
 
@@ -184,10 +194,8 @@ async function main() {
       if (documentType === "front_id") {
         isValidId = hasIdSignal && !hasCertificateTerms && (isFrontId || hasSchoolIdText);
       } else {
-        const longEnough = rawText.replace(/\s+/g, " ").trim().length >= 60;
-        // Accept back ID when generic matches found and not a certificate, and
-        // either explicit back terms found or the OCR output looks substantive.
-        isValidId = hasIdSignal && !hasCertificateTerms && (isBackId || longEnough || !isFrontId);
+        const isReadable = (rawText.match(/[a-z0-9]/gi) || []).length >= 12;
+        isValidId = isReadable && clearFrontMatches.length === 0;
       }
 
       const result = {

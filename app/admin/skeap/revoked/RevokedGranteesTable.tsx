@@ -4,6 +4,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, Eye, FileText, Search } from "lucide-react";
 import { formatDate } from "@/lib/utils";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 import AdminTablePaginationFooter from "../../AdminTablePaginationFooter";
 import RevokedScholarInspectionModal, { type RevokedGranteeRecord } from "./RevokedScholarInspectionModal";
 import RevocationProofViewer from "./RevocationProofViewer";
@@ -31,13 +32,22 @@ export default function RevokedGranteesTable({
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    applySearch(searchQuery);
+  }
+
+  function applySearch(value: string) {
     const params = new URLSearchParams(searchParams.toString());
-    const normalizedQuery = searchQuery.trim();
+    const normalizedQuery = value.trim();
     if (normalizedQuery) params.set("q", normalizedQuery);
     else params.delete("q");
     params.delete("search");
     params.set("page", "1");
     startTransition(() => router.push(`${pathname}?${params.toString()}`, { scroll: false }));
+  }
+
+  function clearSearch() {
+    setSearchQuery("");
+    applySearch("");
   }
 
   function getInitials(name: string) {
@@ -52,17 +62,21 @@ export default function RevokedGranteesTable({
         onSubmit={submitSearch}
         className="flex flex-col items-stretch justify-between gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center"
       >
-        <label className="relative block w-full sm:max-w-sm">
-          <span className="sr-only">Search revoked grantees by name, sitio, or reason</span>
+        <div className="relative block w-full sm:max-w-sm">
+          <label htmlFor="revoked-grantee-search" className="sr-only">
+            Search revoked grantees by name, sitio, or reason
+          </label>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input
+            id="revoked-grantee-search"
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Search name, sitio, or reason..."
-            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-9 text-xs text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
           />
-        </label>
+          <AdminSearchClearButton query={searchQuery} onClear={clearSearch} />
+        </div>
       </form>
 
       <div className="flex flex-col gap-3 p-3 md:hidden">

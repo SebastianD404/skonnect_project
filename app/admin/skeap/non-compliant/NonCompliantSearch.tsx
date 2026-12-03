@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
+import AdminSearchClearButton from "@/components/admin/AdminSearchClearButton";
 
 function NonCompliantTableSkeleton() {
   const columns = [
@@ -118,6 +119,12 @@ export default function NonCompliantSearch({
     updateUrl(query);
   }
 
+  function clearSearch() {
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    setQuery("");
+    updateUrl("");
+  }
+
   const searching = query.trim() !== initialQuery || isPending;
 
   return (
@@ -130,16 +137,19 @@ export default function NonCompliantSearch({
       <label htmlFor="non-compliant-search" className="sr-only">
         Search non-compliant scholars
       </label>
-      <input
-        id="non-compliant-search"
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search name, email, school, or year level..."
-        aria-label="Search non-compliant scholars"
-        aria-busy={searching}
-        className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10 sm:max-w-sm"
-      />
+      <div className="relative w-full sm:max-w-sm">
+        <input
+          id="non-compliant-search"
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search name, email, school, or year level..."
+          aria-label="Search non-compliant scholars"
+          aria-busy={searching}
+          className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 pr-9 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/10"
+        />
+        <AdminSearchClearButton query={query} onClear={clearSearch} />
+      </div>
       <button type="submit" className="sr-only">
         Search
       </button>
