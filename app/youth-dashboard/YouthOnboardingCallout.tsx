@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
+import KkProfilingEntryButton from "@/app/components/KkProfilingEntryButton";
 
 export default function YouthOnboardingCallout() {
   return (
@@ -21,13 +21,12 @@ export default function YouthOnboardingCallout() {
             </p>
           </div>
         </div>
-        <Link
-          href="/youth/kk-profiling"
+        <KkProfilingEntryButton
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0F3D5C] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2"
         >
           Complete KK Profile
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
+        </KkProfilingEntryButton>
       </section>
     </aside>
   );

@@ -10,7 +10,10 @@ import { AlertTriangle, ArrowRight, Mail } from "lucide-react";
 import FloatingFeedback from "@/app/components/FloatingFeedback";
 import { SkLogo } from "@/app/components/SkLogo";
 import AccountRequiredModal from "@/app/components/AccountRequiredModal";
-import { createBrowserClient } from "@/lib/supabase/browser";
+import { useKkProfilingEntry } from "@/app/components/useKkProfilingEntry";
+import {
+  getKkProfilingApplicationStage,
+} from "@/lib/kk-profiling-application-status";
 import type { PastGranteeReapplicationState } from "@/lib/past-grantee-reapplication";
 
 const DEFAULT_YOUTH_PORTAL_HERO_IMAGE = "/brgyhall.jpeg";
@@ -18,9 +21,23 @@ const DEFAULT_YOUTH_PORTAL_HERO_IMAGE = "/brgyhall.jpeg";
 export default function HomePageContent({
   initialHeroState: initialHeroStateProp,
   initialHeroImageUrl,
+  initialKkProfilingApplicationState,
+  initialSkeapApplicationState,
 }: {
   initialHeroState?: PastGranteeReapplicationState;
   initialHeroImageUrl?: string | null;
+  initialKkProfilingApplicationState?: {
+    userId: string | null;
+    hasApplication: boolean;
+    reviewStatus: string | null;
+    submittedAt: string | null;
+    reviewNotes: string | null;
+    isProfileVerified: boolean;
+  };
+  initialSkeapApplicationState?: {
+    userId: string | null;
+    hasCurrentApplication: boolean;
+  };
 }) {
   const initialHeroState = initialHeroStateProp ?? {
     userId: null,
@@ -61,11 +78,44 @@ export default function HomePageContent({
     hasCurrentApplication: boolean;
     reviewStatus: string | null;
     applicationStatus: string | null;
-  } | null>(null);
+  } | null>(
+    initialSkeapApplicationState?.userId
+      ? {
+          userId: initialSkeapApplicationState.userId,
+          hasApplication: initialSkeapApplicationState.hasCurrentApplication,
+          hasCurrentApplication: initialSkeapApplicationState.hasCurrentApplication,
+          reviewStatus: null,
+          applicationStatus: null,
+        }
+      : null,
+  );
   const [kkProfilingApplicationState, setKkProfilingApplicationState] = useState<{
     userId: string;
+    hasApplication: boolean;
     hasPendingApplication: boolean;
-  } | null>(null);
+    reviewStatus: string | null;
+    submittedAt: string | null;
+    reviewNotes: string | null;
+    isProfileVerified: boolean;
+  } | null>(
+    initialKkProfilingApplicationState?.userId
+      ? {
+          ...initialKkProfilingApplicationState,
+          userId: initialKkProfilingApplicationState.userId,
+          hasPendingApplication: ["in_progress", "returned"].includes(
+            getKkProfilingApplicationStage(
+              initialKkProfilingApplicationState.reviewStatus,
+              initialKkProfilingApplicationState.isProfileVerified,
+            ),
+          ),
+        }
+      : null,
+  );
+  const { handleEntry: handleStartKkProfiling, statusModal: kkProfilingStatusModal } =
+    useKkProfilingEntry({
+      initialApplicationState: kkProfilingApplicationState,
+      onError: setAccessError,
+    });
 
   useEffect(() => {
     const params = new URLSearchParams(searchQuery);
@@ -156,9 +206,24 @@ export default function HomePageContent({
 
         const data = await response.json();
         if (mounted && !controller.signal.aborted) {
+          const reviewStatus =
+            typeof data.reviewStatus === "string" ? data.reviewStatus : null;
+          const isProfileVerified = data.isProfileVerified === true;
+          const stage = getKkProfilingApplicationStage(
+            reviewStatus,
+            isProfileVerified,
+          );
           setKkProfilingApplicationState({
             userId,
-            hasPendingApplication: data.hasPendingApplication === true,
+            hasApplication: data.hasApplication === true,
+            hasPendingApplication:
+              data.hasPendingApplication === true ||
+              stage === "in_progress" ||
+              stage === "returned",
+            reviewStatus,
+            submittedAt: typeof data.submittedAt === "string" ? data.submittedAt : null,
+            reviewNotes: typeof data.reviewNotes === "string" ? data.reviewNotes : null,
+            isProfileVerified,
           });
         }
       } catch (error) {
@@ -242,36 +307,6 @@ export default function HomePageContent({
       : user?.role === "YOUTH"
       ? "/youth-dashboard/inquiries"
       : "/grantee-dashboard/inquiries";
-
-  const handleStartKkProfiling = async () => {
-    if (authLoading) return;
-
-    try {
-      const supabase = createBrowserClient();
-      const {
-        data: { session },
-        error,
-      } = await supabase.auth.getSession();
-
-      if (error) {
-        throw error;
-      }
-
-      if (!session) {
-        setShowKkAccountRequiredModal(true);
-        return;
-      }
-
-      router.push(
-        user?.kkStatus === "APPROVED"
-          ? "/programs/kk-profiling/status"
-          : "/programs/kk-profiling",
-      );
-    } catch (error) {
-      console.error("Unable to verify authentication before KK Profiling:", error);
-      setAccessError("We couldn't verify your account. Please try again.");
-    }
-  };
 
   const handleFooterHomeClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (pathname !== "/" || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -634,7 +669,11 @@ export default function HomePageContent({
             ) : (
               <button
                 type="button"
-                onClick={() => void handleStartKkProfiling()}
+                onClick={() =>
+                  void handleStartKkProfiling({
+                    onUnauthenticated: () => setShowKkAccountRequiredModal(true),
+                  })
+                }
                 disabled={authLoading}
                 className="group inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0b1d3a] px-6 py-3 text-sm font-medium text-white shadow-md transition-colors duration-200 hover:bg-[#132d56] disabled:cursor-wait disabled:opacity-70"
               >
@@ -661,15 +700,15 @@ export default function HomePageContent({
           <p className="text-xl text-slate-700 max-w-2xl mx-auto mb-10 leading-relaxed">
             Sign up once. Track your scholarship requirements and receive immediate updates on your grant status.
           </p>
-          <Link
-            href="/programs/kk-profiling"
-            scroll={true}
-            onClick={() => window.scrollTo(0, 0)}
+          <button
+            type="button"
+            onClick={() => void handleStartKkProfiling()}
+            disabled={authLoading}
             className="inline-flex items-center gap-2 px-10 py-4 bg-white text-[#0F3D5C] font-bold rounded-xl shadow-2xl hover:shadow-3xl transition-all duration-300 hover:scale-105 active:scale-95"
           >
             Get started
             <span>→</span>
-          </Link>
+          </button>
         </div>
       </section>
 
@@ -737,6 +776,7 @@ export default function HomePageContent({
         nextPath="/programs/kk-profiling"
         onClose={() => setShowKkAccountRequiredModal(false)}
       />
+      {kkProfilingStatusModal}
     </div>
   );
 }

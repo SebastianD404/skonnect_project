@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import KKProfilingFormModal from "@/app/programs/kk-profiling/KKProfilingFormModal";
 import KKProfilingApprovedSummaryCard from "@/app/programs/kk-profiling/KKProfilingApprovedSummaryCard";
+import KkProfilingEntryButton from "@/app/components/KkProfilingEntryButton";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ClipboardList, Clock3, FileText, History, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -428,13 +429,12 @@ export default function KKProfilingStatusPage() {
                     </p>
                   </div>
                   <div>
-                    <Link
-                      href="/programs/kk-profiling"
+                    <KkProfilingEntryButton
                       className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#0F3D5C] shadow-lg transition hover:-translate-y-0.5 hover:bg-teal-50"
                     >
                       Complete KK Profiling
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
+                    </KkProfilingEntryButton>
                   </div>
                 </div>
               </div>
@@ -507,12 +507,11 @@ export default function KKProfilingStatusPage() {
                         Sign in to view status
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </Link>
-                      <Link
-                        href="/programs/kk-profiling"
+                      <KkProfilingEntryButton
                         className="inline-flex items-center justify-center rounded-xl border border-white/40 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
                       >
                         Begin new application
-                      </Link>
+                      </KkProfilingEntryButton>
                     </div>
                   </div>
                 </div>

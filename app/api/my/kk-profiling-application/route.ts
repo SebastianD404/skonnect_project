@@ -8,6 +8,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { getKkProfilingApplicationStage } from "@/lib/kk-profiling-application-status";
 
 const activeReviewStatuses = new Set([
   "pending",
@@ -33,25 +34,25 @@ export async function GET() {
     }
 
     const registration = await prisma.profilingRegistration.findFirst({
-      where: { userId: appUser.id },
+      where: { userId: appUser.id, program: "KK" },
       orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-      select: { reviewStatus: true, reviewNotes: true },
+      select: { reviewStatus: true, reviewNotes: true, submittedAt: true },
     });
     const reviewStatus = registration?.reviewStatus?.trim() || null;
-    const isApproved = reviewStatus?.toLowerCase() === "approved";
-    const kkProfile = isApproved
-      ? await prisma.user.findUnique({
-          where: { id: appUser.id },
-          select: { kkProfile: { select: { isVerified: true } } },
-        })
-      : null;
+    const userProfile = await prisma.user.findUnique({
+      where: { id: appUser.id },
+      select: { kkProfile: { select: { isVerified: true } } },
+    });
+    const isProfileVerified = userProfile?.kkProfile?.isVerified === true;
+    const stage = getKkProfilingApplicationStage(reviewStatus, isProfileVerified);
 
     return NextResponse.json({
-      hasPendingApplication:
-        Boolean(reviewStatus && activeReviewStatuses.has(reviewStatus.toLowerCase())),
+      hasApplication: Boolean(registration),
+      hasPendingApplication: stage === "in_progress" || stage === "returned",
       reviewStatus,
+      submittedAt: registration?.submittedAt.toISOString() ?? null,
       reviewNotes: registration?.reviewNotes ?? null,
-      isProfileVerified: kkProfile?.kkProfile?.isVerified === true,
+      isProfileVerified,
     });
   } catch (error) {
     const unavailable = databaseUnavailableResponse(error, "GET /api/my/kk-profiling-application");

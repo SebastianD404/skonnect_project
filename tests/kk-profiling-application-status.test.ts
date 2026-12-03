@@ -1,7 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { getKkProfilingApplicationCardStatus } from "@/lib/kk-profiling-application-status";
+import {
+  getKkProfilingApplicationCardStatus,
+  getKkProfilingApplicationStage,
+} from "@/lib/kk-profiling-application-status";
 
 describe("KK Profiling application card status", () => {
+  it.each([
+    ["PENDING", "in_progress"],
+    ["SUBMITTED", "in_progress"],
+    ["UNDER_REVIEW", "in_progress"],
+    ["PRE_QUALIFIED", "in_progress"],
+    ["FOR_PHYSICAL_VERIFICATION", "in_progress"],
+    ["RETURNED", "returned"],
+    ["NEEDS_REVISION", "returned"],
+    ["APPROVED", "approved"],
+    ["WITHDRAWN", "none"],
+    ["DRAFT", "none"],
+  ] as const)("classifies %s as %s for landing-page routing", (status, stage) => {
+    expect(getKkProfilingApplicationStage(status)).toBe(stage);
+  });
+
+  it("recognizes an approved existing profile when no registration is present", () => {
+    expect(getKkProfilingApplicationStage(null, true)).toBe("approved");
+  });
+
   it("maps no registration and draft to the correct actions", () => {
     expect(getKkProfilingApplicationCardStatus(null, false)).toMatchObject({
       label: "Not Registered",

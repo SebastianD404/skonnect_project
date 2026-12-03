@@ -13,6 +13,7 @@ import {
 import ProgramApplyClient from "@/app/programs/ProgramApplyClient";
 import AdminInquiryModal from "@/app/programs/AdminInquiryModal";
 import ProgramActionButton from "@/app/programs/ProgramActionButton";
+import KkProfilingEntryButton from "@/app/components/KkProfilingEntryButton";
 import ProgramTableOfContents from "@/app/programs/ProgramTableOfContents";
 import KKProfilingForm from "@/app/programs/kk-profiling-form";
 import { createClient } from "@/lib/supabase/server";
@@ -823,13 +824,13 @@ export default async function ProgramPage({ params, searchParams }: Props) {
               <div className="mt-4 flex flex-col gap-1.5">
                 {slug === "skeap-scholarship" ? (
                   <>
-                    <Link href="/programs/kk-profiling" className={actionRowClass}>
+                    <KkProfilingEntryButton className={actionRowClass}>
                       <span className="flex items-center gap-3">
                         <span className={actionIconClass}><UserCheck className="h-4 w-4" aria-hidden="true" /></span>
                         Start KK Profiling
                       </span>
                       <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                    </Link>
+                    </KkProfilingEntryButton>
                     <ProgramActionButton action="admin-inquiry" className={actionRowClass}>
                       <span className="flex items-center gap-3">
                         <span className={actionIconClass}><MessageSquarePlus className="h-4 w-4" aria-hidden="true" /></span>
@@ -856,6 +857,14 @@ export default async function ProgramPage({ params, searchParams }: Props) {
                         <span>{cta.label}</span>
                         <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                       </ProgramActionButton>
+                    ) : cta.href === "/programs/kk-profiling" ? (
+                      <KkProfilingEntryButton
+                        key={cta.href}
+                        className={actionRowClass}
+                      >
+                        <span>{cta.label}</span>
+                        <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                      </KkProfilingEntryButton>
                     ) : cta.href === "/signup" ? (
                       supabaseUser ? (
                         <div key={cta.href} className={actionRowClass}>

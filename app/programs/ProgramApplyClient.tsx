@@ -17,6 +17,7 @@ import SkeapApplicationWizard from "@/app/programs/SkeapApplicationWizard";
 import ProgramActionButton from "@/app/programs/ProgramActionButton";
 import { fetchKKProfile, prefetchKKProfile, type KKProfile } from "@/lib/kk-profile-client";
 import { useAuth } from "@/app/components/AuthProvider";
+import { useKkProfilingEntry } from "@/app/components/useKkProfilingEntry";
 import { isSkeapTestAccount } from "@/lib/skeap-test-access";
 import { createBrowserClient } from "@/lib/supabase/browser";
 import { getSkeapRequiredDocuments } from "@/lib/skeap-upload";
@@ -296,6 +297,15 @@ export default function ProgramApplyClient({
     setPrerequisiteModalKind(null);
     setApplyError(null);
   }, []);
+  const {
+    handleEntry: handleKkProfilingEntry,
+    statusModal: kkProfilingStatusModal,
+  } = useKkProfilingEntry({
+    onError: (message) => {
+      setApplyError(message);
+      setPrerequisiteModalKind("error");
+    },
+  });
   const requiredDocuments = useMemo(
     () => getSkeapRequiredDocuments(
       educationLevel,
@@ -682,7 +692,9 @@ export default function ProgramApplyClient({
         onAction={(action) => {
           closePrerequisiteModal();
           if (action === "kk") {
-            router.push("/youth/kk-profiling?from=skeap");
+            void handleKkProfilingEntry({
+              registrationHref: "/youth/kk-profiling?from=skeap",
+            });
           } else if (action === "kk-status") {
             router.push("/programs/kk-profiling/status");
           } else if (action === "applications") {
@@ -692,6 +704,7 @@ export default function ProgramApplyClient({
           }
         }}
       />
+      {kkProfilingStatusModal}
 
         <AccountRequiredModal
           open={showAuthRequiredModal}

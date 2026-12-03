@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Check, ClipboardCheck, LockKeyhole } from "lucide-react";
 import HomePageContent from "@/app/HomePageContent";
+import KkProfilingEntryButton from "@/app/components/KkProfilingEntryButton";
 import { getYouthPortalHeroImageUrl } from "@/lib/youth-portal-settings";
 
 export default async function YouthOnboardingGate() {
@@ -75,12 +75,11 @@ export default async function YouthOnboardingGate() {
             </li>
           </ul>
 
-          <Link
-            href="/programs/kk-profiling"
+          <KkProfilingEntryButton
             className="mt-7 inline-flex w-full items-center justify-center rounded-xl bg-[#0F3D5C] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#0F3D5C]/15 transition hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2"
           >
             Start KK Profiling
-          </Link>
+          </KkProfilingEntryButton>
         </section>
       </main>
     </>

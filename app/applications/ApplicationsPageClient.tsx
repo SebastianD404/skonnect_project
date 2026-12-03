@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, CircleDashed, Clock3, ArrowRight, FileCheck2, TriangleAlert } from "lucide-react";
 import { useAuth } from "@/app/components/AuthProvider";
+import KkProfilingEntryButton from "@/app/components/KkProfilingEntryButton";
 import {
   getKkProfilingApplicationCardStatus,
   type KkProfilingApplicationCardStatus,
@@ -256,13 +257,22 @@ export default function ApplicationsPage({
               <div aria-live="polite">
                 {kkStatus ? <StatusIndicator status={kkStatus} /> : <span className="text-sm text-slate-500">Checking status...</span>}
               </div>
-              <Link
-                href={kkStatus?.actionHref ?? "/programs/kk-profiling/status"}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#0F3D5C] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2 group-hover:bg-[#0D2E47]"
-              >
-                <span>{kkStatus?.actionLabel ?? "View Status"}</span>
-                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
-              </Link>
+              {kkStatus?.actionHref === "/programs/kk-profiling" ? (
+                <KkProfilingEntryButton
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#0F3D5C] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2 group-hover:bg-[#0D2E47]"
+                >
+                  <span>{kkStatus.actionLabel}</span>
+                  <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
+                </KkProfilingEntryButton>
+              ) : (
+                <Link
+                  href={kkStatus?.actionHref ?? "/programs/kk-profiling/status"}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#0F3D5C] px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-300 hover:bg-[#0D2E47] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D5C] focus-visible:ring-offset-2 group-hover:bg-[#0D2E47]"
+                >
+                  <span>{kkStatus?.actionLabel ?? "View Status"}</span>
+                  <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
+                </Link>
+              )}
             </div>
           </article>
 

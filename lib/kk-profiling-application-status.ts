@@ -8,6 +8,45 @@ export type KkProfilingApplicationCardStatus = {
 const REGISTRATION_HREF = "/programs/kk-profiling";
 const STATUS_HREF = "/programs/kk-profiling/status";
 
+export type KkProfilingApplicationStage =
+  | "none"
+  | "in_progress"
+  | "returned"
+  | "approved";
+
+export function getKkProfilingApplicationStage(
+  status: string | null | undefined,
+  isProfileVerified = false,
+): KkProfilingApplicationStage {
+  const normalized = status?.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_") ?? "";
+
+  if (normalized === "APPROVED" || (!normalized && isProfileVerified)) {
+    return "approved";
+  }
+  if (
+    ["RETURNED", "RETURNED_FOR_EDIT", "RETURNED_FOR_CORRECTION", "NEEDS_REVISION"].includes(normalized)
+  ) {
+    return "returned";
+  }
+  if (
+    [
+      "PENDING",
+      "PENDING_REVIEW",
+      "PENDING_VERIFICATION",
+      "SUBMITTED",
+      "UNDER_REVIEW",
+      "PRE_QUALIFIED",
+      "FOR_PHYSICAL_VERIFICATION",
+      "AWAITING_PHYSICAL_VERIFICATION",
+      "RESUBMITTED",
+      "RESUBMITTED_FILES",
+    ].includes(normalized)
+  ) {
+    return "in_progress";
+  }
+  return "none";
+}
+
 function titleCaseStatus(status: string) {
   return status
     .trim()

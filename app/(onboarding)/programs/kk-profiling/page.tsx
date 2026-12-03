@@ -5,6 +5,7 @@ import KKProfilingForm from "@/app/programs/kk-profiling-form";
 import { ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
+import { getKkProfilingApplicationStage } from "@/lib/kk-profiling-application-status";
 
 export default async function KkProfilingOnboardingPage({
   searchParams,
@@ -31,17 +32,20 @@ export default async function KkProfilingOnboardingPage({
     select: {
       kkProfile: { select: { isVerified: true } },
       profilingRegistrations: {
+        where: { program: "KK" },
         orderBy: { submittedAt: "desc" },
         take: 1,
         select: { reviewStatus: true },
       },
     },
   });
-  const latestStatus =
-    userWithKkData?.profilingRegistrations?.[0]?.reviewStatus ||
-    (userWithKkData?.kkProfile?.isVerified ? "Approved" : undefined);
+  const latestStatus = userWithKkData?.profilingRegistrations?.[0]?.reviewStatus;
+  const applicationStage = getKkProfilingApplicationStage(
+    latestStatus,
+    userWithKkData?.kkProfile?.isVerified === true,
+  );
 
-  if (latestStatus?.toLowerCase().includes("approved")) {
+  if (applicationStage === "in_progress" || applicationStage === "approved") {
     redirect("/programs/kk-profiling/status");
   }
 
