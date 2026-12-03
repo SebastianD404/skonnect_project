@@ -74,6 +74,7 @@ type DocumentUploadCardProps = {
   firstName?: string;
   middleInitial?: string;
   lastName?: string;
+  frontFile?: File | null;
   onOcrStateChange?: (state: DocumentOCRState) => void;
   onVerificationStateChange?: (state: DocumentVerificationState) => void;
   onFailedOcrAttempt?: (reason: DocumentVerificationFailureReason) => number;
@@ -91,8 +92,10 @@ export function evaluateDocumentOcr(
   if (!documentType) return { isValid: false, error: "Unsupported document type." };
   const result = validateRecognizedText(documentType, text);
   return {
-    isValid: result.status === "success" && result.isValid,
-    error: result.status === "success" && result.isValid ? null : result.message,
+    isValid: (result.status === "success" || result.status === "needs_review") && result.isValid,
+    error: (result.status === "success" || result.status === "needs_review") && result.isValid
+      ? null
+      : result.message,
   };
 }
 
@@ -219,6 +222,7 @@ export function DocumentUploadCard({
   firstName,
   middleInitial,
   lastName,
+  frontFile,
   onOcrStateChange,
   onVerificationStateChange,
   onFailedOcrAttempt,
@@ -380,7 +384,9 @@ export function DocumentUploadCard({
               ocrStrategy === "validIdFront" ||
               ocrStrategy === "front-id"
               ? { firstName, lastName }
-              : undefined,
+              : ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
+                ? { lastName, frontImageFile: frontFile }
+                : undefined,
           );
       if (generation !== generationRef.current) return;
 
@@ -396,7 +402,9 @@ export function DocumentUploadCard({
         result.reason !== "UNREADABLE" &&
         result.errorCode !== "LOW_CONFIDENCE" &&
         result.errorCode !== "SCANNER_UNAVAILABLE";
-      const isValid = isReadable && result.status === "success" && result.isValid;
+      const isValid = isReadable &&
+        (result.status === "success" || result.status === "needs_review") &&
+        result.isValid;
       const failureReason: DocumentVerificationFailureReason | undefined = isValid
         ? undefined
         : !isReadable
@@ -407,7 +415,9 @@ export function DocumentUploadCard({
         .filter(Boolean)
         .join(" ");
       const errorMessage = failureReason === "UNREADABLE"
-        ? "Text is unclear. Upload a clearer file."
+        ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
+          ? result.message || "Text is unclear. Upload a clearer file."
+          : "Text is unclear. Upload a clearer file."
         : failureReason === "NAME_MISMATCH"
           ? applicantName
             ? `Name on file doesn't match ${applicantName}.`
@@ -419,14 +429,17 @@ export function DocumentUploadCard({
           : attemptCount
         : undefined;
       const manualReviewFallback = Boolean(
-        failureReason && nextAttemptNumber !== undefined && nextAttemptNumber >= 3,
+        (result.status === "needs_review" && result.isValid && isReadable) ||
+          (failureReason && nextAttemptNumber !== undefined && nextAttemptNumber >= 3),
       );
       const accepted = isValid || manualReviewFallback;
       if (isValid) onOcrPass?.();
       const state: DocumentOCRState = {
         status: manualReviewFallback ? "needs_review" : isValid ? "success" : "error",
         badgeText: manualReviewFallback
-          ? "Manual Review"
+          ? result.status === "needs_review"
+            ? "For Manual Verification"
+            : "Manual Review"
           : isValid && isIdStrategy
             ? "For Verification"
             : isValid
@@ -490,7 +503,7 @@ export function DocumentUploadCard({
             attemptNumber: nextAttemptNumber,
           });
     }
-  }, [accept, acceptedFormats, attemptCount, compact, firstName, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onOcrPass, onUpload, publishOcrState, publishVerificationState]);
+  }, [accept, acceptedFormats, attemptCount, compact, firstName, frontFile, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onOcrPass, onUpload, publishOcrState, publishVerificationState]);
 
   useEffect(() => {
     if (initialFile === null && selectedFile) {
@@ -642,7 +655,7 @@ export function DocumentUploadCard({
         ? `Name on file doesn't match ${applicantName}.`
         : "Name on file doesn't match your profile name."
       : displayedVerificationState.reason === "UNREADABLE"
-        ? "Text is unclear. Upload a clearer file."
+        ? displayedVerificationState.errorMessage ?? "Text is unclear. Upload a clearer file."
         : displayedVerificationState.errorMessage ??
           getDocumentErrorMessage(ocrStrategy, ocrStatus.errorCode);
   const isCompactIdCard = compact &&
@@ -650,18 +663,14 @@ export function DocumentUploadCard({
       ocrStrategy === "validIdBack" ||
       ocrStrategy === "front-id" ||
       ocrStrategy === "back-id");
-  const compactIdFeedbackMessage =
-    displayedVerificationState.status === "manual_review_fallback"
-      ? "Saved for manual SK review."
-      : displayedVerificationState.reason === "NAME_MISMATCH"
-        ? "Name doesn't match your profile."
-        : displayedVerificationState.reason === "UNREADABLE"
-          ? "Photo is unclear. Try again."
-          : displayedVerificationState.reason === "INVALID_DOCUMENT"
-            ? ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
-              ? "Use the back of a valid ID."
-              : "Use the front of a valid ID."
-            : verificationErrorMessage;
+  const compactIdFeedbackMessage = displayedVerificationState.status === "manual_review_fallback"
+    ? "Saved for manual SK review."
+    : displayedVerificationState.reason === "UNREADABLE" &&
+        (ocrStrategy === "validIdBack" || ocrStrategy === "back-id")
+      ? verificationErrorMessage
+      : displayedVerificationState.reason === "UNREADABLE"
+        ? "Photo is unclear. Try again."
+    : verificationErrorMessage;
   const feedbackMessage = isCompactIdCard
     ? compactIdFeedbackMessage
     : displayedVerificationState.status === "manual_review_fallback"
@@ -676,7 +685,9 @@ export function DocumentUploadCard({
   const dropzoneStateClasses = selectedFile
     ? `${displayedVerificationState.status === "scanning"
         ? "border-2 border-sky-400 animate-pulse"
-        : "border border-slate-200"} ${hasImageBackground
+        : "border border-slate-200"} ${isCompactIdCard
+          ? "bg-white p-1.5 text-left"
+          : hasImageBackground
           ? isProfilePicturePreview
             ? "bg-transparent"
             : "bg-cover bg-center bg-no-repeat"
@@ -710,7 +721,7 @@ export function DocumentUploadCard({
           if (file) void processFile(file);
         }}
         className={`group relative flex ${cardHeightClass} flex-col items-center justify-center overflow-hidden rounded-xl text-center transition-colors duration-200 ${dropzoneStateClasses}`}
-        style={hasImageBackground && previewUrl && !isProfilePicturePreview
+        style={hasImageBackground && previewUrl && !isProfilePicturePreview && !isCompactIdCard
           ? { backgroundImage: `url("${previewUrl}")` }
           : undefined}
       >
@@ -737,7 +748,84 @@ export function DocumentUploadCard({
             void processFile(file);
           }}
         />
-        {selectedFile ? (
+        {selectedFile && isCompactIdCard ? (
+          <div className="flex h-full min-h-0 w-full flex-col gap-1">
+            <div className="flex min-w-0 items-center gap-1">
+              <FormFieldLabel required={required} className="shrink-0 text-[11px] font-semibold leading-tight text-slate-900">
+                {title}
+              </FormFieldLabel>
+              <span
+                className="min-w-0 flex-1 truncate text-right text-[9px] leading-tight text-slate-500"
+                title={selectedFile.name}
+              >
+                {displayFileName} · {formatFileSize(selectedFile.size)}
+              </span>
+              <button
+                type="button"
+                onClick={removeFile}
+                aria-label={`Remove ${title}`}
+                title={`Remove ${title}`}
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPreviewOpen(true)}
+              aria-label={`Preview ${title}: ${selectedFile.name}`}
+              className="relative min-h-0 w-full flex-1 cursor-zoom-in overflow-hidden rounded-md border border-slate-200 bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            >
+              {previewUrl && !isPdf ? (
+                <Image
+                  src={previewUrl}
+                  alt={`${title} preview`}
+                  fill
+                  unoptimized
+                  className="object-contain"
+                />
+              ) : (
+                <FileText className="mx-auto h-6 w-6 text-slate-400" aria-hidden="true" />
+              )}
+            </button>
+            <div className="min-h-0 shrink-0 text-center">
+              {displayedVerificationState.status === "scanning" ? (
+                <span role="status" className="inline-flex items-center gap-1 text-[9px] font-medium text-sky-700">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  Scanning document...
+                </span>
+              ) : displayedVerificationState.status === "verified" ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9px] font-semibold text-emerald-700">
+                  Verified
+                </span>
+              ) : displayedVerificationState.status === "manual_review_fallback" ? (
+                <div>
+                  <span role="status" className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9px] font-semibold text-amber-800">
+                    <Clock3 className="h-3 w-3" aria-hidden="true" />
+                    For Manual Verification
+                  </span>
+                  <p className="text-[9px] leading-tight text-slate-600">Saved for manual SK review.</p>
+                </div>
+              ) : displayedVerificationState.status === "error" ? (
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[9px] font-semibold text-rose-700">
+                    <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                    {verificationErrorBadge ?? (displayedVerificationState.reason === "NAME_MISMATCH"
+                      ? "Name Mismatch"
+                      : displayedVerificationState.reason === "UNREADABLE"
+                        ? "Unreadable File"
+                        : "Invalid Document")}
+                  </span>
+                  <p role="alert" className="line-clamp-2 text-[9px] font-medium leading-tight text-rose-700">
+                    {compactIdFeedbackMessage}
+                  </p>
+                </div>
+              ) : helperText ? (
+                <p className="truncate text-[9px] leading-tight text-slate-500">{helperText}</p>
+              ) : null}
+            </div>
+          </div>
+        ) : selectedFile ? (
           <div className="relative z-10 flex w-full flex-1 flex-col items-center justify-center">
             <button
               type="button"
@@ -847,7 +935,7 @@ export function DocumentUploadCard({
             ) : null}
           </label>
         )}
-        {selectedFile ? (
+        {selectedFile && !isCompactIdCard ? (
           <div
             aria-hidden="true"
             className={`absolute inset-0 z-0 rounded-xl ${

@@ -61,7 +61,7 @@ describe("document upload feedback", () => {
     });
   });
 
-  it("uses the Manual Review badge and helper only on the third failed upload", async () => {
+  it("uses the manual-verification badge and helper only on the third failed upload", async () => {
     const onFailedOcrAttempt = vi.fn(() => 3);
     vi.mocked(scanDocument).mockResolvedValue({
       success: false,
@@ -103,7 +103,7 @@ describe("document upload feedback", () => {
       target: { files: [new File(["grade sheet"], "grades.png", { type: "image/png" })] },
     });
 
-    expect(await screen.findByText("Manual Review")).toBeTruthy();
+    expect(await screen.findByText("For Manual Verification")).toBeTruthy();
     expect(screen.getByText("Saved for manual SK review.")).toBeTruthy();
     expect(screen.queryByText("For Verification")).toBeNull();
     expect(screen.queryByText("Attempt 3 of 3")).toBeNull();
@@ -307,17 +307,17 @@ describe("document upload feedback", () => {
 
     await waitFor(() => {
       expect(scanDocument).toHaveBeenCalledWith(file, "validIdFront", expect.any(Object));
-      expect(screen.getByText("For Verification")).toBeTruthy();
+      expect(screen.getByText("Verified")).toBeTruthy();
       expect(onOcrStateChange).toHaveBeenCalledWith(
         expect.objectContaining({ status: "success", badgeText: "For Verification" }),
       );
     });
-    expect(screen.queryByText("Verified")).toBeNull();
+    expect(screen.queryByText("For Verification")).toBeNull();
     expect(container.firstElementChild?.className).toContain("border border-slate-200");
     expect(container.firstElementChild?.className).not.toContain("border-dashed");
   });
 
-  it("uses short two-line validation feedback in both compact ID side cards", async () => {
+  it("shows ID validation feedback below both compact ID previews", async () => {
     vi.mocked(scanDocument)
       .mockResolvedValueOnce({
         success: false,
@@ -368,11 +368,13 @@ describe("document upload feedback", () => {
     fireEvent.change(inputs[0], { target: { files: [file] } });
     fireEvent.change(inputs[1], { target: { files: [file] } });
 
-    const frontMessage = await screen.findByText("Use the front of a valid ID.");
-    const backMessage = await screen.findByText("Use the back of a valid ID.");
+    const frontMessage = await screen.findByText("Upload the front side of a valid ID.");
+    const backMessage = await screen.findByText("Upload the back side of a valid ID.");
     expect(frontMessage.className).toContain("line-clamp-2");
-    expect(frontMessage.className).toContain("text-[11px]");
+    expect(frontMessage.className).toContain("text-[9px]");
     expect(backMessage.className).toContain("line-clamp-2");
+    expect(backMessage.className).toContain("text-[9px]");
+    expect(screen.getByRole("button", { name: /Preview Back:/ })).toBeTruthy();
     expect(container.querySelectorAll(".h-32.min-h-32")).toHaveLength(2);
   });
 
@@ -561,6 +563,6 @@ describe("document upload feedback", () => {
       matchedKeywords: ["Identification"],
       text: "REPUBLIC OF THE PHILIPPINES IDENTIFICATION CARD MARIA SANTOS",
     });
-    await waitFor(() => expect(screen.getByText("For Verification")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Verified")).toBeTruthy());
   });
 });

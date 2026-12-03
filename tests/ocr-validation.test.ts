@@ -4,6 +4,7 @@ import {
   hasBackIdVerificationEvidence,
   normalizeOcrText,
   normalizeRecognizedText,
+  scanDocument,
   validateRecognizedText,
 } from "@/lib/ocrValidation";
 import {
@@ -99,8 +100,67 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("success");
     expect(result.isValid).toBe(true);
-    expect(result.message).toBe("Document text verified.");
+    expect(result.message).toBe("ID back text verified.");
     expect(cardStructureResult.status).toBe("success");
+  });
+
+  it("accepts a school ID back listing a guardian without matching the applicant first name", () => {
+    const result = validateRecognizedText(
+      "validIdBack",
+      "PERSON TO CONTACT IN CASE OF EMERGENCY Name: Rudy Bakisan Address: La Trinidad, Benguet",
+      { firstName: "Maria", lastName: "Bakisan" },
+    );
+
+    expect(result.status).toBe("success");
+    expect(result.isValid).toBe(true);
+    expect(result.matchedKeywords).toContain("Applicant surname");
+  });
+
+  it("accepts readable minimal-text backs for manual verification", () => {
+    const result = validateRecognizedText(
+      "validIdBack",
+      "Keep this document safe and store it securely for future reference.",
+    );
+
+    expect(result.status).toBe("needs_review");
+    expect(result.isValid).toBe(true);
+    expect(result.badgeText).toBe("For Manual Verification");
+  });
+
+  it("does not hard-reject a back with 15 to 19 readable characters", () => {
+    const result = validateRecognizedText("validIdBack", "Printed text here");
+
+    expect(result.status).toBe("needs_review");
+    expect(result.isValid).toBe(true);
+  });
+
+  it("rejects front-side headers uploaded as the back", () => {
+    const result = validateRecognizedText(
+      "validIdBack",
+      "STUDENT NUMBER 2025-1047 DATE OF BIRTH 01/15/2005",
+    );
+
+    expect(result.status).toBe("error");
+    expect(result.errorCode).toBe("FRONT_IMAGE_ON_BACK");
+    expect(result.message).toBe("This looks like the front of your ID. Please upload the back side.");
+  });
+
+  it("detects an exact duplicate front image before running OCR", async () => {
+    const front = new File(["same image bytes"], "front.png", { type: "image/png" });
+    const back = new File(["same image bytes"], "back.png", { type: "image/png" });
+    const result = await scanDocument(back, "validIdBack", { frontImageFile: front });
+
+    expect(result.errorCode).toBe("FRONT_IMAGE_ON_BACK");
+    expect(result.message).toBe("This looks like the front of your ID. Please upload the back side.");
+  });
+
+  it("gives a specific retake message for backs with too little readable text", () => {
+    const result = validateRecognizedText("validIdBack", "ID");
+
+    expect(result.status).toBe("UNREADABLE");
+    expect(result.message).toBe(
+      "Image is too dark or blurry to read. Please retake the back of your ID in brighter lighting.",
+    );
   });
 
   it("uses the distinct validIdBack rule for back-side keywords without front-side or DOB checks", () => {
@@ -136,15 +196,14 @@ describe("browser OCR document validation", () => {
     expect(result.status).toBe("success");
   });
 
-  it("rejects unrelated back-side text without an ID keyword", () => {
+  it("sends sufficiently readable back-side text without issuer cues for manual review", () => {
     const result = validateRecognizedText(
       "back_id",
       "A menu of daily specials, soups, sandwiches and desserts.",
     );
 
-    expect(result.status).toBe("error");
-    expect(result.errorCode).toBe("UNRECOGNIZED_DOCUMENT");
-    expect(result.reason).toBe("INVALID_DOCUMENT");
+    expect(result.status).toBe("needs_review");
+    expect(result.isValid).toBe(true);
   });
 
   it("flags a readable but mismatched ID for SK Admin verification", () => {

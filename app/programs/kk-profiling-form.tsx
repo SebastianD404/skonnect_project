@@ -1649,6 +1649,7 @@ export default function KKProfilingForm({
                   firstName={form.firstName}
                   middleInitial={form.middleInitial}
                   lastName={form.lastName}
+                  frontFile={idFiles.front}
                   onUpload={(file) => handleIdFileChange("back", file)}
                   onOcrStateChange={(state) => updateOcrDocumentState("back", state)}
                   onVerificationStateChange={(state) => updateDocumentVerificationState("back", state)}

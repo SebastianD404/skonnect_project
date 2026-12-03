@@ -45,6 +45,7 @@ type OcrValidationOptions = {
   lastName?: string;
   middleInitial?: string;
   profileBirthDate?: string;
+  frontImageFile?: File | null;
 };
 
 export type DocumentVerificationFailureReason =
@@ -176,19 +177,16 @@ const ID_DISQUALIFYING_TERMS = [
   "certificate of residency",
 ];
 const ID_BACK_TERMS = [
-  "emergency",
-  "in case of",
-  "signature",
-  "valid until",
-  "expiry",
-  "address",
-  "blood type",
-  "sss",
-  "tin",
-  "philhealth",
-  "id no",
-  "card",
+  "emergency", "contact", "guardian", "parent", "notify", "in case of",
+  "non transferable", "transferable", "premises", "bearer", "finder",
+  "return", "signature", "registrar", "principal", "dean", "school year",
+  "valid until", "date of issue", "birth date", "birthdate", "expiry", "address", "barangay",
+  "la trinidad", "benguet", "philippines", "philsys", "psa",
+  "blood type", "restrictions", "sss", "tin", "philhealth", "id no", "card",
 ];
+const FRONT_ONLY_ID_TERMS = ["student number", "date of birth"];
+const UNREADABLE_BACK_ID_MESSAGE =
+  "Image is too dark or blurry to read. Please retake the back of your ID in brighter lighting.";
 const PROFILE_PICTURE_DOCUMENT_TERMS = [
   "to whom it may concern",
   "this is to certify",
@@ -272,8 +270,25 @@ function hasSchoolOrGradeTerms(normalizedText: string, allowedRegistrarPhrases: 
 }
 
 export function hasBackIdVerificationEvidence(text: string) {
-  const normalizedText = normalizeOcrText(text);
-  return /\b(?:birth\s*date|birthdate|contact|address|emergency)\b/i.test(normalizedText);
+  return findBackIdMatches(text).length > 0;
+}
+
+function normalizeBackIdText(text: string) {
+  return text.toUpperCase().replace(/0/g, "O").replace(/1/g, "I").replace(/C/g, "G").replace(/\s+/g, " ").trim();
+}
+
+function findBackIdMatches(text: string) {
+  const normalizedText = normalizeBackIdText(normalizeOcrText(text));
+  return ID_BACK_TERMS.filter((term) =>
+    normalizedText.includes(normalizeBackIdText(term)),
+  );
+}
+
+function hasPhraseAfterBackIdNormalization(text: string, phrases: string[]) {
+  const normalizedText = normalizeBackIdText(normalizeOcrText(text));
+  return phrases.some((phrase) =>
+    normalizedText.includes(normalizeBackIdText(phrase)),
+  );
 }
 
 function isIdDocument(documentType: NormalizedDocumentType) {
@@ -314,6 +329,18 @@ function unreadableResult(text: string, message = UNREADABLE_DOCUMENT_MESSAGE, e
   };
 }
 
+async function hasSameFileContents(first: File, second: File) {
+  if (first === second) return true;
+  if (first.size !== second.size) return false;
+  const [firstBuffer, secondBuffer] = await Promise.all([
+    first.arrayBuffer(),
+    second.arrayBuffer(),
+  ]);
+  const firstBytes = new Uint8Array(firstBuffer);
+  const secondBytes = new Uint8Array(secondBuffer);
+  return firstBytes.every((value, index) => value === secondBytes[index]);
+}
+
 export function validateRecognizedText(
   documentType: DocumentType,
   text: string,
@@ -352,15 +379,77 @@ export function validateRecognizedText(
     };
   }
 
+  if (normalizedDocumentType === "back_id") {
+    const readableCharacters = normalizedText.replace(/[^a-z0-9]/g, "").length;
+    const matchedKeywords = findBackIdMatches(text);
+    const hasFrontOnlyHeaders = hasPhraseAfterBackIdNormalization(text, FRONT_ONLY_ID_TERMS);
+    if (hasFrontOnlyHeaders && matchedKeywords.length === 0) {
+      return invalidResult(
+        "Wrong Side",
+        "This looks like the front of your ID. Please upload the back side.",
+        normalizedText,
+        "FRONT_IMAGE_ON_BACK",
+        "INVALID_DOCUMENT",
+      );
+    }
+    if (
+      hasAnyPhrase(normalizedText, RESIDENCY_DISQUALIFYING_TERMS) ||
+      hasAnyPhrase(normalizedText, ID_DISQUALIFYING_TERMS)
+    ) {
+      return invalidResult(
+        "Unrecognized Document",
+        "Upload the back side of a valid ID.",
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
+    }
+    if (readableCharacters < 15) {
+      return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
+    }
+
+    const localityMatches = ["pico", "la trinidad", "benguet"].filter((place) =>
+      normalizeBackIdText(normalizeOcrText(text)).includes(normalizeBackIdText(place)),
+    );
+    const surnameMatches = options?.lastName &&
+      new RegExp(`\\b${normalizeBackIdText(options.lastName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`)
+        .test(normalizeBackIdText(normalizeOcrText(text)))
+      ? ["Applicant surname"]
+      : [];
+    const confidenceCues = [...new Set([...matchedKeywords, ...localityMatches, ...surnameMatches])];
+    if (confidenceCues.length >= 2 || (confidenceCues.length >= 1 && readableCharacters >= 35)) {
+      return {
+        success: true,
+        status: "success",
+        badgeText: "Verified",
+        message: "ID back text verified.",
+        isValid: true,
+        matchedKeywords: confidenceCues,
+        text: normalizedText,
+        extractedText: normalizedText,
+      };
+    }
+    if (readableCharacters >= 15) {
+      return {
+        success: true,
+        status: "needs_review",
+        badgeText: "For Manual Verification",
+        message: "Text captured. The back of your ID will be checked manually.",
+        isValid: true,
+        matchedKeywords: confidenceCues,
+        text: normalizedText,
+        extractedText: normalizedText,
+      };
+    }
+    return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
+  }
+
   if (normalizedText.length < 10) {
     return unreadableResult(normalizedText);
   }
 
   if (isIdDocument(normalizedDocumentType)) {
-    const matchedKeywords = findMatches(
-      normalizedText,
-      normalizedDocumentType === "back_id" ? ID_BACK_TERMS : REQUIRED_ID_DOCUMENT_TERMS,
-    );
+    const matchedKeywords = findMatches(normalizedText, REQUIRED_ID_DOCUMENT_TERMS);
     if (
       hasAnyPhrase(normalizedText, RESIDENCY_DISQUALIFYING_TERMS) ||
       hasAnyPhrase(normalizedText, ID_DISQUALIFYING_TERMS) ||
@@ -368,9 +457,7 @@ export function validateRecognizedText(
     ) {
       return invalidResult(
         "Unrecognized Document",
-        normalizedDocumentType === "back_id"
-          ? "Upload the back side of a valid ID."
-          : "Upload the front side of a valid ID.",
+        "Upload the front side of a valid ID.",
         normalizedText,
         "UNRECOGNIZED_DOCUMENT",
         "INVALID_DOCUMENT",
@@ -557,7 +644,7 @@ async function recognizeFile(file: File, isIdScan: boolean) {
     await worker.setParameters({ tessedit_pageseg_mode: "11" });
     const isImageFile = file.type.toLowerCase().startsWith("image/") ||
       /\.(?:jpe?g|jfif|png|webp)$/i.test(file.name);
-    const imageFile = !isIdScan && isImageFile
+    const imageFile = isImageFile
       ? await preprocessImageForOcr(file)
       : file;
     const recognized = isIdScan
@@ -594,7 +681,7 @@ async function preprocessImageForOcr(file: File) {
     return file;
   }
 
-  const scale = bitmap.width < 1400 ? 1.5 : 1;
+  const scale = bitmap.width < 1000 ? 2 : bitmap.width < 1400 ? 1.5 : 1;
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
@@ -773,12 +860,33 @@ export async function scanDocument(
   }
 
   try {
+    if (
+      normalizedDocumentType === "back_id" &&
+      options?.frontImageFile &&
+      await hasSameFileContents(file, options.frontImageFile)
+    ) {
+      return invalidResult(
+        "Wrong Side",
+        "This looks like the front of your ID. Please upload the back side.",
+        "",
+        "FRONT_IMAGE_ON_BACK",
+        "INVALID_DOCUMENT",
+      );
+    }
     const { text, confidence } = await recognizeFile(file, isId);
     if (!text.trim()) {
       return unreadableResult(text);
     }
     const result = validateRecognizedText(normalizedDocumentType, text, options);
     if (isId && confidence < MINIMUM_OCR_CONFIDENCE && result.status === "success") {
+      if (normalizedDocumentType === "back_id" && text.replace(/[^a-z0-9]/gi, "").length >= 20) {
+        return {
+          ...result,
+          status: "needs_review",
+          badgeText: "For Manual Verification",
+          message: "Text captured. The back of your ID will be checked manually.",
+        };
+      }
       return unreadableResult(result.text, "Text is unclear. Upload a clearer file.");
     }
     return result;
