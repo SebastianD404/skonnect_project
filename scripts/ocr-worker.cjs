@@ -76,16 +76,72 @@ const CLEAR_FRONT_ID_TERMS = [
 ];
 
 const BACK_ID_TERMS = [
-  "Magnetic Stripe",
-  "Stripe Code",
+  "Emergency",
+  "Person to Contact",
+  "In Case Of",
+  "Guardian",
+  "Notify",
+  "Non-Transferable",
+  "Transferable",
+  "Premises",
+  "Bearer",
+  "Finder",
+  "Return To",
+  "Property Of",
+  "Chest Level",
+  "Valid Until",
+  "Date Of Issue",
+  "Expiry",
+  "Signature",
+  "Registrar",
+  "Principal",
+  "Dean",
+  "PhilSys",
+  "PSA",
+  "PCN",
+  "Blood Type",
   "Restrictions",
-  "Restriction",
-  "Endorsements",
-  "Organ Donor",
-  "Organ Donation",
-  "Barcode",
-  "QR Code",
+  "Conditions",
+  "Emergency Contact",
 ];
+
+const NON_ID_BACK_DOCUMENTS = [
+  {
+    terms: ["CERTIFICATE OF RESIDENCY", "PUNONG BARANGAY", "BONAFIDE RESIDENT", "BONA FIDE RESIDENT"],
+    message: "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
+  },
+  {
+    terms: [
+      "CERTIFICATE OF LIVE BIRTH",
+      "MUNICIPAL CIVIL REGISTRAR",
+      "OFFICE OF THE CIVIL REGISTRAR",
+      "LIVE BIRTH",
+    ],
+    message: "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
+  },
+  {
+    terms: [
+      "CERTIFICATE OF ENROLLMENT",
+      "CERTIFICATE OF REGISTRATION",
+      "REPORT OF GRADES",
+      "TRANSCRIPT OF RECORDS",
+      "OFFICIAL RECEIPT",
+      "ASSESSMENT FORM",
+    ],
+    message: "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
+  },
+  {
+    terms: ["BARANGAY CLEARANCE", "POLICE CLEARANCE", "NBI CLEARANCE"],
+    message: "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+  },
+];
+
+const UNREADABLE_BACK_ID_MESSAGE =
+  "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.";
+const NO_BACK_ID_CUES_MESSAGE =
+  "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.";
+const FRONT_SIDE_MESSAGE =
+  "This looks like the front of your ID. Please upload the back side.";
 
 const CERTIFICATE_TERMS = [
   "Certificate of Residency",
@@ -112,6 +168,61 @@ function normalizeText(text) {
 function findMatches(text, keywords) {
   const normalized = normalizeText(text);
   return keywords.filter((keyword) => normalized.includes(keyword.toLowerCase()));
+}
+
+function normalizeHeaderText(text) {
+  return normalizeOcrWorkerText(text)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeOcrWorkerText(text) {
+  return text.replace(/\b(?:[A-Za-z]\s+){1,}[A-Za-z]\b/g, (word) =>
+    word.replace(/\s+/g, ""),
+  );
+}
+
+function getNonIdBackDocumentMessage(text) {
+  const normalized = normalizeHeaderText(text);
+  const has = (term) => (` ${normalized} `).includes(` ${normalizeHeaderText(term)} `);
+
+  for (const document of NON_ID_BACK_DOCUMENTS) {
+    if (document.terms.some(has)) return document.message;
+  }
+  if (has("TO WHOM IT MAY CONCERN") && has("RESIDENCY")) {
+    return NON_ID_BACK_DOCUMENTS[0].message;
+  }
+  return null;
+}
+
+function normalizeBackIdText(text) {
+  return text
+    .toUpperCase()
+    .replace(/0/g, "O")
+    .replace(/1/g, "I")
+    .replace(/C/g, "G")
+    .replace(/[^A-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function findBackIdMatches(text) {
+  const normalized = ` ${normalizeBackIdText(normalizeOcrWorkerText(text))} `;
+  return BACK_ID_TERMS.filter((term) =>
+    normalized.includes(` ${normalizeBackIdText(term)} `),
+  );
+}
+
+function hasFrontOnlyBackIndicators(text) {
+  const normalized = ` ${normalizeBackIdText(normalizeOcrWorkerText(text))} `;
+  const has = (term) => normalized.includes(` ${normalizeBackIdText(term)} `);
+  const hasStudentNumber = has("STUDENT NUMBER") || has("STUDENT NO");
+  const hasIdNumberAndAcademicFields = has("ID NUMBER") &&
+    ["COURSE", "PROGRAM", "YEAR LEVEL"].some(has);
+  const hasClearFrontTerm = CLEAR_FRONT_ID_TERMS.some(has);
+  return hasStudentNumber || hasIdNumberAndAcademicFields || hasClearFrontTerm;
 }
 
 async function main() {
@@ -173,37 +284,56 @@ async function main() {
     if (documentType === "front_id" || documentType === "back_id") {
       const genericMatches = findMatches(rawText, ID_KEYWORDS);
       const frontMatches = findMatches(rawText, FRONT_ID_TERMS);
-      const clearFrontMatches = findMatches(rawText, CLEAR_FRONT_ID_TERMS);
-      const backMatches = findMatches(rawText, BACK_ID_TERMS);
+      const backMatches = findBackIdMatches(rawText);
       // A school ID may legitimately mention Pico or Barangay Pico. Only
       // certificate-specific wording should exclude it from ID validation.
       const hasCertificateTerms = findMatches(rawText, CERTIFICATE_DOCUMENT_TERMS).length > 0;
-      const strongFrontMatches = frontMatches.filter((match) => match.toLowerCase() !== "name");
-      const looksLikeBackId = backMatches.length > 0 && strongFrontMatches.length === 0;
+      const looksLikeBackId = backMatches.length > 0;
 
       const hasGenericId = genericMatches.length >= 2;
       const isFrontId = frontMatches.length >= 1;
       const hasSchoolIdText = /\b(student|college|university|school|id no\.?|id\s*no\.?|id number)\b/i.test(rawText);
       const hasIdSignal = hasGenericId || hasSchoolIdText;
 
-      // Relaxed validation rules: front IDs still require front-specific signals,
-      // but back IDs can be accepted if they contain generic ID keywords plus
-      // either explicit back-side terms or a reasonably long OCR output (many IDs
-      // print terms on the back that aren't in our keyword list and OCR can be noisy).
       let isValidId = false;
+      let backIdMessage;
+      let backIdErrorCode;
       if (documentType === "front_id") {
         isValidId = hasIdSignal && !hasCertificateTerms && (isFrontId || hasSchoolIdText);
       } else {
-        const isReadable = (rawText.match(/[a-z0-9]/gi) || []).length >= 12;
-        isValidId = isReadable && clearFrontMatches.length === 0;
+        const nonIdDocumentMessage = getNonIdBackDocumentMessage(rawText);
+        const readableCharacters = (rawText.match(/[a-z0-9]/gi) || []).length;
+        if (nonIdDocumentMessage) {
+          backIdMessage = nonIdDocumentMessage;
+          backIdErrorCode = "UNRECOGNIZED_DOCUMENT";
+        } else if (readableCharacters < 15) {
+          backIdMessage = UNREADABLE_BACK_ID_MESSAGE;
+          backIdErrorCode = "LOW_CONFIDENCE";
+        } else if (backMatches.length === 0 && hasFrontOnlyBackIndicators(rawText)) {
+          backIdMessage = FRONT_SIDE_MESSAGE;
+          backIdErrorCode = "FRONT_IMAGE_ON_BACK";
+        } else if (backMatches.length === 0) {
+          backIdMessage = NO_BACK_ID_CUES_MESSAGE;
+          backIdErrorCode = "UNRECOGNIZED_DOCUMENT";
+        } else {
+          isValidId = true;
+        }
       }
 
       const result = {
         success: true,
         isValid: isValidId,
-        matchedKeywords: genericMatches,
+        matchedKeywords: documentType === "back_id" ? backMatches : genericMatches,
         text: rawText,
         documentSide: looksLikeBackId ? "back" : "unknown",
+        ...(documentType === "back_id"
+          ? {
+              status: isValidId ? "needs_review" : "error",
+              badgeText: isValidId ? "For Verification" : "Invalid Document",
+              message: backIdMessage || "Back-of-ID text cues found.",
+              errorCode: backIdErrorCode,
+            }
+          : {}),
       };
       process.stdout.write(JSON.stringify(result));
       return;

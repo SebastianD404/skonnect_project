@@ -6,7 +6,10 @@ import { promisify } from "util";
 import { NextResponse } from "next/server";
 import { hasExplicitBackIdSideEvidence, parseOcrWorkerOutput } from "../../../lib/ocrWorker";
 import { doesOcrTextMatchName } from "../../../lib/ocrNameVerification";
-import { validateRecognizedText } from "@/lib/ocrValidation";
+import {
+  validateRecognizedText,
+  type OcrValidationOptions,
+} from "@/lib/ocrValidation";
 import { SKEAP_UPLOAD_KEY } from "@/lib/skeap-upload";
 import {
   extractDocxEmbeddedImages,
@@ -36,6 +39,8 @@ type ValidationResponse = {
   nameMatched?: boolean;
   error?: string;
   errorCode?: string;
+  parsedDates?: string[];
+  birthdateMatched?: boolean;
 };
 
 const execFileAsync = promisify(execFile);
@@ -79,7 +84,11 @@ async function runSkeapImageOcr(imageBuffer: Uint8Array, imageExtension: string)
   }
 }
 
-function getFriendlyValidationResponse(documentType: DocumentType, result: { success: boolean; isValid: boolean; matchedKeywords: string[]; text: string; error?: string; }): ValidationResponse {
+function getFriendlyValidationResponse(
+  documentType: DocumentType,
+  result: { success: boolean; isValid: boolean; matchedKeywords: string[]; text: string; error?: string },
+  options?: OcrValidationOptions,
+): ValidationResponse {
   const trimmedText = String(result.text || "").trim();
   const isUnreadable = !result.success || trimmedText.length < 20;
 
@@ -101,7 +110,7 @@ function getFriendlyValidationResponse(documentType: DocumentType, result: { suc
   }
 
   if (documentType === "back_id") {
-    const validation = validateRecognizedText("back_id", trimmedText);
+    const validation = validateRecognizedText("back_id", trimmedText, options);
     return {
       success: validation.isValid,
       status: validation.status === "UNREADABLE" ? "error" : validation.status,
@@ -112,6 +121,8 @@ function getFriendlyValidationResponse(documentType: DocumentType, result: { suc
       text: trimmedText,
       error: result.error,
       errorCode: validation.errorCode,
+      parsedDates: validation.parsedDates,
+      birthdateMatched: validation.birthdateMatched,
     };
   }
 
@@ -186,6 +197,13 @@ export async function POST(request: Request) {
     const documentType = formData.get("documentType");
     const firstName = String(formData.get("firstName") ?? "").trim();
     const lastName = String(formData.get("lastName") ?? "").trim();
+    const profileBirthDate = String(
+      formData.get("profileBirthDate") || formData.get("birthDate") || "",
+    ).trim();
+    const profileAddress = String(
+      formData.get("profileAddress") || formData.get("address") || "",
+    ).trim();
+    const frontImageFile = formData.get("frontFile") ?? formData.get("frontImageFile");
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -354,6 +372,25 @@ export async function POST(request: Request) {
     }
 
     const fileBuffer = Buffer.from(await file.arrayBuffer());
+    if (documentType === "back_id" && frontImageFile instanceof File) {
+      const frontBuffer = Buffer.from(await frontImageFile.arrayBuffer());
+      if (frontBuffer.equals(fileBuffer)) {
+        return NextResponse.json(
+          {
+            success: false,
+            status: "error",
+            badgeText: "Wrong Side",
+            message: "This looks like the front of your ID. Please upload the back side.",
+            isValid: false,
+            matchedKeywords: [],
+            text: "",
+            errorCode: "FRONT_IMAGE_ON_BACK",
+          },
+          { status: 400 },
+        );
+      }
+    }
+
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ocr-"));
     const tempPath = path.join(tempDir, `upload-${Date.now()}-${Math.random().toString(16).slice(2)}.${file.name.split(".").pop() || "bin"}`);
 
@@ -378,7 +415,12 @@ export async function POST(request: Request) {
       }
 
       const result = parseOcrWorkerOutput(stdout);
-      const response = getFriendlyValidationResponse(documentType, result);
+      const response = getFriendlyValidationResponse(documentType, result, {
+        firstName,
+        lastName,
+        profileBirthDate,
+        profileAddress,
+      });
 
       if (
         documentType === "front_id" &&

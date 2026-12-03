@@ -87,7 +87,7 @@ describe("browser OCR document validation", () => {
     expect(result.nameMatched).toBe(true);
   });
 
-  it("accepts readable back-of-ID text without requiring front-side fields or a readable birthdate", () => {
+  it("accepts readable back-of-ID text without requiring the applicant first name", () => {
     const result = validateRecognizedText(
       "back_id",
       "IDENTIFICATION CARD. STUDENT ID No. Address: Barangay Pico. Birthdate. Signature. PERSON TO CONTACT IN CASE OF EMERGENCY. RULES ON THE USE OF THIS ID CARD. VALID ISSUED ID.",
@@ -95,12 +95,12 @@ describe("browser OCR document validation", () => {
     );
     const cardStructureResult = validateRecognizedText(
       "back_id",
-      "IDENTIFICATION CARD. NAME: MARIA SANTOS. ADDRESS: BARANGAY PICO. SIGNATURE.",
+      "IDENTIFICATION CARD. NAME: MARIA SANTOS. ADDRESS: BARANGAY PICO. SIGNATURE. PROPERTY OF.",
     );
 
     expect(result.status).toBe("success");
     expect(result.isValid).toBe(true);
-    expect(result.message).toBe("ID back text verified.");
+    expect(result.badgeText).toBe("Verified");
     expect(cardStructureResult.status).toBe("success");
   });
 
@@ -113,25 +113,28 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("success");
     expect(result.isValid).toBe(true);
-    expect(result.matchedKeywords).toContain("Applicant surname");
+    expect(result.matchedKeywords).toContain("emergency");
   });
 
-  it("accepts readable minimal-text backs for manual verification", () => {
+  it("rejects readable text that has no positive back-of-ID cue", () => {
     const result = validateRecognizedText(
       "validIdBack",
       "Keep this document safe and store it securely for future reference.",
     );
 
-    expect(result.status).toBe("needs_review");
-    expect(result.isValid).toBe(true);
-    expect(result.badgeText).toBe("For Manual Verification");
+    expect(result.status).toBe("error");
+    expect(result.message).toBe(
+      "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.",
+    );
   });
 
-  it("does not hard-reject a back with 15 to 19 readable characters", () => {
+  it("requires at least 15 readable characters and a positive back cue", () => {
     const result = validateRecognizedText("validIdBack", "Printed text here");
 
-    expect(result.status).toBe("needs_review");
-    expect(result.isValid).toBe(true);
+    expect(result.status).toBe("error");
+    expect(result.message).toBe(
+      "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.",
+    );
   });
 
   it("rejects front-side headers uploaded as the back", () => {
@@ -159,19 +162,19 @@ describe("browser OCR document validation", () => {
 
     expect(result.status).toBe("UNREADABLE");
     expect(result.message).toBe(
-      "Image is too dark or blurry to read. Please retake the back of your ID in brighter lighting.",
+      "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.",
     );
   });
 
-  it("uses the distinct validIdBack rule for back-side keywords without front-side or DOB checks", () => {
+  it("uses strict back-side cues and checks a printed birthdate when supplied", () => {
     const result = validateRecognizedText(
       "validIdBack",
       "STUDENT ID NO. 2025-1047. PERSON TO CONTACT IN CASE OF EMERGENCY. SIGNATURE. RULES ON USE OF THIS ID. Birthdate: 12/31/2000.",
-      { profileBirthDate: "01/15/2005" },
+      { profileBirthDate: "2000-12-31" },
     );
     const specimenCard = validateRecognizedText(
       "validIdBack",
-      "Specimen. Address. Student Identification Card.",
+      "Specimen. Address. Student Identification Card. ID NUMBER. COURSE: IT.",
     );
     const unrelatedCertificate = validateRecognizedText(
       "validIdBack",
@@ -179,15 +182,17 @@ describe("browser OCR document validation", () => {
     );
 
     expect(result.status).toBe("success");
-    expect(specimenCard.status).toBe("success");
+    expect(result.birthdateMatched).toBe(true);
+    expect(specimenCard.errorCode).toBe("FRONT_IMAGE_ON_BACK");
     expect(unrelatedCertificate.status).toBe("error");
     expect(unrelatedCertificate.reason).toBe("INVALID_DOCUMENT");
   });
 
-  it("recognizes back-side verification evidence from birth date, contact, address, or emergency text", () => {
-    expect(hasBackIdVerificationEvidence("B I R T H D A T E: 01/15/2005")).toBe(true);
+  it("recognizes positive cues with common OCR character substitutions", () => {
+    expect(hasBackIdVerificationEvidence("PR0PERTY 0F THE BEARER")).toBe(true);
+    expect(hasBackIdVerificationEvidence("EMERGEN" + "GY CONTACT INFORMATION")).toBe(true);
     expect(hasBackIdVerificationEvidence("PERSON TO CONTACT IN CASE OF EMERGENCY")).toBe(true);
-    expect(hasBackIdVerificationEvidence("Address: Barangay Pico")).toBe(true);
+    expect(hasBackIdVerificationEvidence("Address: Barangay Pico")).toBe(false);
 
     const result = validateRecognizedText(
       "back_id",
@@ -196,14 +201,104 @@ describe("browser OCR document validation", () => {
     expect(result.status).toBe("success");
   });
 
-  it("sends sufficiently readable back-side text without issuer cues for manual review", () => {
+  it("sends a back with one valid cue for verification", () => {
     const result = validateRecognizedText(
       "back_id",
-      "A menu of daily specials, soups, sandwiches and desserts.",
+      "SIGNATURE OF THE REGISTERED CARD HOLDER.",
     );
 
     expect(result.status).toBe("needs_review");
     expect(result.isValid).toBe(true);
+    expect(result.badgeText).toBe("For Verification");
+  });
+
+  it.each([
+    ["01/15/2005", "2005-01-15"],
+    ["2005-01-15", "2005-01-15"],
+    ["January 15, 2005", "2005-01-15"],
+    ["15 Sept 2005", "2005-09-15"],
+    ["O1/15/2O05", "2005-01-15"],
+  ])("detects and normalizes printed DOB %s", (printedDate, expectedDate) => {
+    const result = validateRecognizedText(
+      "back_id",
+      `DATE OF BIRTH: ${printedDate}. SIGNATURE. PROPERTY OF THE BEARER.`,
+      { profileBirthDate: expectedDate },
+    );
+
+    expect(result.status).toBe("success");
+    expect(result.parsedDates).toContain(expectedDate);
+    expect(result.birthdateMatched).toBe(true);
+  });
+
+  it("rejects a printed birthdate that does not match the KK form", () => {
+    const result = validateRecognizedText(
+      "back_id",
+      "DOB: 01/15/2005. SIGNATURE. PROPERTY OF THE BEARER.",
+      { profileBirthDate: "2004-01-15" },
+    );
+
+    expect(result.errorCode).toBe("BIRTHDATE_MISMATCH");
+    expect(result.message).toBe(
+      "The birthdate on the back of this ID does not match the birthdate in your KK Profiling form.",
+    );
+  });
+
+  it("does not penalize a back without a printed birthdate", () => {
+    const oneCue = validateRecognizedText(
+      "back_id",
+      "SIGNATURE OF THE REGISTERED CARD HOLDER.",
+      { profileBirthDate: "2005-01-15" },
+    );
+    const twoCues = validateRecognizedText(
+      "back_id",
+      "SIGNATURE. PROPERTY OF THE BEARER.",
+      { profileBirthDate: "2005-01-15" },
+    );
+
+    expect(oneCue.status).toBe("needs_review");
+    expect(twoCues.status).toBe("success");
+  });
+
+  it("verifies one-cue backs when surname or address matches the applicant", () => {
+    const surname = validateRecognizedText(
+      "back_id",
+      "PERSON TO CONTACT. NAME: SANTOS.",
+      { lastName: "Santos" },
+    );
+    const address = validateRecognizedText(
+      "back_id",
+      "SIGNATURE. ADDRESS: LA TRINIDAD, BENGUET.",
+      { profileAddress: "La Trinidad, Benguet" },
+    );
+
+    expect(surname.badgeText).toBe("Verified");
+    expect(address.badgeText).toBe("Verified");
+  });
+
+  it.each([
+    [
+      "CERTIFICATE OF RESIDENCY. PUNONG BARANGAY. BONAFIDE RESIDENT.",
+      "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
+    ],
+    [
+      "CERTIFICATE OF LIVE BIRTH. MUNICIPAL CIVIL REGISTRAR.",
+      "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
+    ],
+    [
+      "CERTIFICATE OF ENROLLMENT. OFFICIAL RECEIPT. ASSESSMENT FORM.",
+      "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
+    ],
+    [
+      "BARANGAY CLEARANCE. POLICE CLEARANCE. NBI CLEARANCE.",
+      "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+    ],
+  ])("rejects non-ID documents before positive cues: %s", (text, message) => {
+    const result = validateRecognizedText(
+      "back_id",
+      `${text} PERSON TO CONTACT IN CASE OF EMERGENCY. SIGNATURE.`,
+    );
+
+    expect(result.message).toBe(message);
   });
 
   it("flags a readable but mismatched ID for SK Admin verification", () => {

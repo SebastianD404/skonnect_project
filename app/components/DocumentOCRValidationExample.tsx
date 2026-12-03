@@ -74,6 +74,8 @@ type DocumentUploadCardProps = {
   firstName?: string;
   middleInitial?: string;
   lastName?: string;
+  profileBirthDate?: string;
+  profileAddress?: string;
   frontFile?: File | null;
   onOcrStateChange?: (state: DocumentOCRState) => void;
   onVerificationStateChange?: (state: DocumentVerificationState) => void;
@@ -222,6 +224,8 @@ export function DocumentUploadCard({
   firstName,
   middleInitial,
   lastName,
+  profileBirthDate,
+  profileAddress,
   frontFile,
   onOcrStateChange,
   onVerificationStateChange,
@@ -233,6 +237,8 @@ export function DocumentUploadCard({
   const inputId = useId();
   const generationRef = useRef(0);
   const lastNameValidationKeyRef = useRef<string | null>(null);
+  const lastNameValidationFrontFileRef = useRef<File | null>(null);
+  const lastObservedFrontFileRef = useRef(frontFile);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [ocrStatus, setOcrStatus] = useState<DocumentOCRState>({
@@ -385,7 +391,13 @@ export function DocumentUploadCard({
               ocrStrategy === "front-id"
               ? { firstName, lastName }
               : ocrStrategy === "validIdBack" || ocrStrategy === "back-id"
-                ? { lastName, frontImageFile: frontFile }
+                ? {
+                    firstName,
+                    lastName,
+                    profileBirthDate,
+                    profileAddress,
+                    frontImageFile: frontFile,
+                  }
                 : undefined,
           );
       if (generation !== generationRef.current) return;
@@ -437,7 +449,7 @@ export function DocumentUploadCard({
       const state: DocumentOCRState = {
         status: manualReviewFallback ? "needs_review" : isValid ? "success" : "error",
         badgeText: manualReviewFallback
-          ? result.status === "needs_review"
+          ? isIdStrategy
             ? "For Manual Verification"
             : "Manual Review"
           : isValid && isIdStrategy
@@ -505,7 +517,18 @@ export function DocumentUploadCard({
             attemptNumber: nextAttemptNumber,
           });
     }
-  }, [accept, acceptedFormats, attemptCount, compact, firstName, frontFile, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onOcrPass, onUpload, publishOcrState, publishVerificationState]);
+  }, [accept, acceptedFormats, attemptCount, compact, firstName, frontFile, lastName, middleInitial, maxSize, ocrStrategy, onFailedOcrAttempt, onOcrPass, onUpload, profileAddress, profileBirthDate, publishOcrState, publishVerificationState]);
+
+  useEffect(() => {
+    if (lastObservedFrontFileRef.current === frontFile) return;
+    lastObservedFrontFileRef.current = frontFile;
+    if (
+      selectedFile &&
+      (ocrStrategy === "validIdBack" || ocrStrategy === "back-id")
+    ) {
+      void processFile(selectedFile, false);
+    }
+  }, [frontFile, ocrStrategy, processFile, selectedFile]);
 
   useEffect(() => {
     if (initialFile === null && selectedFile) {
@@ -540,9 +563,26 @@ export function DocumentUploadCard({
       middleInitial?.trim() ?? "",
       lastName?.trim() ?? "",
     ].join("\u0000");
-    const validationKey = `${nameKey}\u0000${ocrStatus.errorCode ?? ""}\u0000${ocrStatus.text}`;
-    if (lastNameValidationKeyRef.current === validationKey) return;
+    const isBackIdStrategy =
+      ocrStrategy === "validIdBack" || ocrStrategy === "back-id";
+    const frontFileKey = frontFile
+      ? `${frontFile.name}\u0000${frontFile.size}\u0000${frontFile.lastModified}`
+      : "";
+    const validationKey = [
+      nameKey,
+      ocrStatus.errorCode ?? "",
+      ocrStatus.text,
+      isBackIdStrategy ? profileBirthDate?.trim() ?? "" : "",
+      isBackIdStrategy ? profileAddress?.trim() ?? "" : "",
+      isBackIdStrategy ? frontFileKey : "",
+    ].join("\u0000");
+    const currentFrontFile = frontFile ?? null;
+    if (
+      lastNameValidationKeyRef.current === validationKey &&
+      lastNameValidationFrontFileRef.current === currentFrontFile
+    ) return;
     lastNameValidationKeyRef.current = validationKey;
+    lastNameValidationFrontFileRef.current = currentFrontFile;
 
     const scannerCouldNotRead =
       ocrStatus.errorCode === "LOW_CONFIDENCE" ||
@@ -557,9 +597,21 @@ export function DocumentUploadCard({
             ocrStrategy === "validIdFront" ||
             ocrStrategy === "front-id"
             ? { firstName, lastName }
-            : undefined,
+            : isBackIdStrategy
+              ? {
+                  firstName,
+                  lastName,
+                  profileBirthDate,
+                  profileAddress,
+                  frontImageFile: frontFile,
+                }
+              : undefined,
         );
-    const isValid = result?.status === "success" && result.isValid;
+    const isValid = Boolean(
+      result &&
+      (result.status === "success" || result.status === "needs_review") &&
+      result.isValid,
+    );
     const reason: DocumentVerificationFailureReason | undefined = isValid
       ? undefined
       : scannerCouldNotRead
@@ -591,9 +643,13 @@ export function DocumentUploadCard({
       ...ocrStatus,
       status: manualReviewFallback ? "needs_review" : isValid ? "success" : "error",
       badgeText: manualReviewFallback
-        ? "Manual Review"
+        ? ocrStatus.badgeText === "For Manual Verification"
+          ? "For Manual Verification"
+          : "Manual Review"
         : isValid && isIdStrategy
-          ? "For Verification"
+          ? isBackIdStrategy
+            ? result?.status === "success" ? "Verified" : "For Verification"
+            : "For Verification"
           : isValid
             ? result?.badgeText
             : undefined,
@@ -624,10 +680,13 @@ export function DocumentUploadCard({
   }, [
     attemptCount,
     firstName,
+    frontFile,
     lastName,
     middleInitial,
     ocrStatus,
     ocrStrategy,
+    profileAddress,
+    profileBirthDate,
     publishOcrState,
     publishVerificationState,
     selectedFile,
@@ -798,7 +857,9 @@ export function DocumentUploadCard({
                     className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
                   >
                     <Clock3 className="h-3 w-3" aria-hidden="true" />
-                    Manual Review
+                    {ocrStatus.badgeText === "For Manual Verification"
+                      ? "For Manual Verification"
+                      : "Manual Review"}
                   </span>
                   <p
                     role="status"

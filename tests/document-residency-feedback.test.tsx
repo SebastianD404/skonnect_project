@@ -317,6 +317,62 @@ describe("document upload feedback", () => {
     expect(container.firstElementChild?.className).not.toContain("border-dashed");
   });
 
+  it("passes the applicant birthdate and front ID into back-side OCR validation", async () => {
+    vi.mocked(scanDocument).mockResolvedValue({
+      success: true,
+      status: "success",
+      badgeText: "Verified",
+      message: "ID back verified.",
+      isValid: true,
+      matchedKeywords: ["signature"],
+      text: "SIGNATURE. PROPERTY OF THE BEARER.",
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: vi.fn(() => "blob:back-id"),
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    const file = new File(["back"], "id-back.png", { type: "image/png" });
+    const frontFile = new File(["front"], "id-front.png", { type: "image/png" });
+    const { container } = render(
+      <DocumentUploadCard
+        title="Back"
+        acceptedFormats="JPG, PNG, WebP"
+        accept="image/jpeg,image/png,image/webp"
+        maxSize={10 * 1024 * 1024}
+        ocrStrategy="validIdBack"
+        onUpload={vi.fn()}
+        firstName="Maria"
+        lastName="Santos"
+        profileBirthDate="2005-01-15"
+        profileAddress="La Trinidad, Benguet"
+        frontFile={frontFile}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Back ID upload input not found");
+
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(scanDocument).toHaveBeenCalledWith(
+        file,
+        "validIdBack",
+        expect.objectContaining({
+          firstName: "Maria",
+          lastName: "Santos",
+          profileBirthDate: "2005-01-15",
+          profileAddress: "La Trinidad, Benguet",
+          frontImageFile: frontFile,
+        }),
+      );
+    });
+  });
+
   it("shows ID validation feedback below both compact ID previews", async () => {
     vi.mocked(scanDocument)
       .mockResolvedValueOnce({

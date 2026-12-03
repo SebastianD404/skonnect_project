@@ -82,6 +82,7 @@ type UnifiedDocumentDropzoneProps = {
   lastName?: string;
   middleInitial?: string;
   profileBirthDate?: string;
+  profileAddress?: string;
   onFileChange: (file: File | null) => void;
 };
 
@@ -134,6 +135,7 @@ function UnifiedDocumentDropzone({
   lastName,
   middleInitial,
   profileBirthDate,
+  profileAddress,
   onFileChange,
 }: UnifiedDocumentDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -228,10 +230,11 @@ function UnifiedDocumentDropzone({
 
     try {
       const result = await scanDocument(file, documentType, {
-        firstName: documentType === "front_id" || documentType === "certificate" ? firstName : undefined,
+        firstName: documentType === "front_id" || documentType === "certificate" || documentType === "back_id" ? firstName : undefined,
         lastName: documentType === "front_id" || documentType === "certificate" || documentType === "back_id" ? lastName : undefined,
         middleInitial: documentType === "front_id" ? middleInitial : undefined,
         profileBirthDate: documentType === "back_id" ? profileBirthDate : undefined,
+        profileAddress: documentType === "back_id" ? profileAddress : undefined,
         frontImageFile: documentType === "back_id" ? frontFile : undefined,
       });
 
@@ -1250,6 +1253,9 @@ export default function KKProfilingFormModal({ isOpen, registration, onClose, on
                     helper="JPG/JFIF, PNG, or WebP (max. 10MB)"
                     heightClassName="h-full min-h-[11rem]"
                     profileBirthDate={form.birthDate}
+                    profileAddress={[form.sitio, form.barangay, form.municipality, form.province]
+                      .filter(Boolean)
+                      .join(", ")}
                     frontFile={selectedFiles.front}
                     onFileChange={(file) => handleFileChange("back", file)}
                   />

@@ -40,11 +40,12 @@ type NormalizedDocumentType =
   | "profile_picture"
   | "certificate";
 
-type OcrValidationOptions = {
+export type OcrValidationOptions = {
   firstName?: string;
   lastName?: string;
   middleInitial?: string;
   profileBirthDate?: string;
+  profileAddress?: string;
   frontImageFile?: File | null;
 };
 
@@ -177,16 +178,38 @@ const ID_DISQUALIFYING_TERMS = [
   "certificate of residency",
 ];
 const ID_BACK_TERMS = [
-  "emergency", "contact", "guardian", "parent", "notify", "in case of",
+  "emergency", "person to contact", "in case of", "guardian", "notify",
   "non transferable", "transferable", "premises", "bearer", "finder",
-  "return", "signature", "registrar", "principal", "dean", "school year",
-  "valid until", "date of issue", "birth date", "birthdate", "expiry", "address", "barangay",
-  "la trinidad", "benguet", "philippines", "philsys", "psa",
-  "blood type", "restrictions", "sss", "tin", "philhealth", "id no", "card",
+  "return to", "property of", "chest level", "valid until", "date of issue",
+  "expiry", "signature", "registrar", "principal", "dean", "philsys", "psa",
+  "pcn", "blood type", "restrictions", "conditions", "emergency contact",
 ];
-const FRONT_ONLY_ID_TERMS = ["student number", "date of birth"];
+const FRONT_ONLY_ID_TERMS = ["student number", "student no"];
+const CLEAR_FRONT_ONLY_ID_TERMS = [
+  "photo",
+  "nationality",
+  "height",
+  "weight",
+  "license no",
+  "expiration date",
+  "passport no",
+];
 const UNREADABLE_BACK_ID_MESSAGE =
-  "Image is too blurry or dark to read. Please retake in brighter lighting.";
+  "Image is too blurry or dark to read. Please retake the back of your ID in brighter lighting.";
+const NON_ID_BACK_DOCUMENT_MESSAGES = {
+  residency:
+    "This looks like a Certificate of Residency. Please upload the back side of your Valid ID.",
+  birthCertificate:
+    "This looks like a Birth Certificate. Please upload the back side of your Valid ID.",
+  academic:
+    "This looks like an academic/school form, not the back of an ID. Please upload the back side of your Valid ID.",
+  clearance:
+    "This looks like a clearance certificate. Please upload the back side of your Valid ID.",
+} as const;
+const NO_BACK_ID_CUES_MESSAGE =
+  "Could not confirm this is the back of a valid ID. Please upload a clear photo of the back side of your ID.";
+const BACK_ID_BIRTHDATE_MISMATCH_MESSAGE =
+  "The birthdate on the back of this ID does not match the birthdate in your KK Profiling form.";
 const PROFILE_PICTURE_DOCUMENT_TERMS = [
   "to whom it may concern",
   "this is to certify",
@@ -273,6 +296,52 @@ export function hasBackIdVerificationEvidence(text: string) {
   return findBackIdMatches(text).length > 0;
 }
 
+function normalizeDocumentHeaderText(text: string) {
+  return normalizeOcrText(text)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getNonIdBackDocumentMessage(text: string) {
+  const normalizedText = normalizeDocumentHeaderText(text);
+  const has = (phrase: string) =>
+    ` ${normalizedText} `.includes(` ${normalizeDocumentHeaderText(phrase)} `);
+
+  if (
+    has("CERTIFICATE OF RESIDENCY") ||
+    has("PUNONG BARANGAY") ||
+    has("BONAFIDE RESIDENT") ||
+    has("BONA FIDE RESIDENT") ||
+    (has("TO WHOM IT MAY CONCERN") && has("RESIDENCY"))
+  ) {
+    return NON_ID_BACK_DOCUMENT_MESSAGES.residency;
+  }
+  if (
+    has("CERTIFICATE OF LIVE BIRTH") ||
+    has("MUNICIPAL CIVIL REGISTRAR") ||
+    has("OFFICE OF THE CIVIL REGISTRAR") ||
+    has("LIVE BIRTH")
+  ) {
+    return NON_ID_BACK_DOCUMENT_MESSAGES.birthCertificate;
+  }
+  if ([
+    "CERTIFICATE OF ENROLLMENT",
+    "CERTIFICATE OF REGISTRATION",
+    "REPORT OF GRADES",
+    "TRANSCRIPT OF RECORDS",
+    "OFFICIAL RECEIPT",
+    "ASSESSMENT FORM",
+  ].some(has)) {
+    return NON_ID_BACK_DOCUMENT_MESSAGES.academic;
+  }
+  if (["BARANGAY CLEARANCE", "POLICE CLEARANCE", "NBI CLEARANCE"].some(has)) {
+    return NON_ID_BACK_DOCUMENT_MESSAGES.clearance;
+  }
+  return null;
+}
+
 function normalizeBackIdText(text: string) {
   return text
     .toUpperCase()
@@ -285,17 +354,97 @@ function normalizeBackIdText(text: string) {
 }
 
 function findBackIdMatches(text: string) {
-  const normalizedText = normalizeBackIdText(normalizeOcrText(text));
+  const normalizedText = ` ${normalizeBackIdText(normalizeOcrText(text))} `;
   return ID_BACK_TERMS.filter((term) =>
-    normalizedText.includes(normalizeBackIdText(term)),
+    normalizedText.includes(` ${normalizeBackIdText(term)} `),
   );
 }
 
 function hasPhraseAfterBackIdNormalization(text: string, phrases: string[]) {
-  const normalizedText = normalizeBackIdText(normalizeOcrText(text));
+  const normalizedText = ` ${normalizeBackIdText(normalizeOcrText(text))} `;
   return phrases.some((phrase) =>
-    normalizedText.includes(normalizeBackIdText(phrase)),
+    normalizedText.includes(` ${normalizeBackIdText(phrase)} `),
   );
+}
+
+const MONTH_NUMBERS: Record<string, number> = {
+  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+};
+const MONTH_PATTERN =
+  "(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEPT?(?:EMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)";
+const BACK_ID_DATE_PATTERN =
+  `(?:[0-9O]{4}\\s*[-/.]\\s*[0-9O]{1,2}\\s*[-/.]\\s*[0-9O]{1,2}|[0-9O]{1,2}\\s*[/-]\\s*[0-9O]{1,2}\\s*[/-]\\s*[0-9O]{4}|${MONTH_PATTERN}\\.?\\s+[0-9]{1,2},?\\s+[0-9]{4}|[0-9]{1,2}\\s+${MONTH_PATTERN}\\.?\\s+[0-9]{4})`;
+
+function formatBackIdDate(year: number, month: number, day: number) {
+  if (year < 1000 || year > 9999) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function parseBackIdDateToken(token: string) {
+  const normalizedToken = token.trim().toUpperCase();
+  const monthDate = normalizedToken.match(
+    new RegExp(`^(${MONTH_PATTERN})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})$`),
+  );
+  const dayMonthDate = normalizedToken.match(
+    new RegExp(`^(\\d{1,2})\\s+(${MONTH_PATTERN})\\.?\\s+(\\d{4})$`),
+  );
+  if (monthDate || dayMonthDate) {
+    const monthName = (monthDate?.[1] ?? dayMonthDate?.[2] ?? "").slice(0, 3);
+    const month = MONTH_NUMBERS[monthName];
+    const day = Number(monthDate?.[2] ?? dayMonthDate?.[1]);
+    const year = Number(monthDate?.[3] ?? dayMonthDate?.[3]);
+    const parsedDate = formatBackIdDate(year, month, day);
+    return parsedDate ? [parsedDate] : [];
+  }
+
+  if (!/^[0-9O]{1,4}\s*[-/.]\s*[0-9O]{1,2}\s*[-/.]\s*[0-9O]{1,4}$/.test(normalizedToken)) {
+    return [];
+  }
+  const numericToken = normalizedToken.replace(/O/g, "0").replace(/\s/g, "");
+  const parts = numericToken.split(/[-/.]/).map(Number);
+  if (parts.length !== 3) return [];
+  const [first, second, third] = parts;
+
+  if (String(first).length === 4) {
+    const parsedDate = formatBackIdDate(first, second, third);
+    return parsedDate ? [parsedDate] : [];
+  }
+  if (String(third).length !== 4) return [];
+  if (first > 12) {
+    const parsedDate = formatBackIdDate(third, second, first);
+    return parsedDate ? [parsedDate] : [];
+  }
+  if (second > 12) {
+    const parsedDate = formatBackIdDate(third, first, second);
+    return parsedDate ? [parsedDate] : [];
+  }
+
+  return [
+    formatBackIdDate(third, first, second),
+    formatBackIdDate(third, second, first),
+  ].filter((date): date is string => Boolean(date));
+}
+
+function findBackIdBirthdates(text: string) {
+  const normalizedText = normalizeOcrText(text).toUpperCase().replace(/\s+/g, " ");
+  const pattern = new RegExp(
+    `\\b(?:DATE\\s+OF\\s+BIRTH|BIRTHDATE|BIRTH\\s+DATE|DOB|BORN\\s+ON)\\s*[:#-]?\\s*(${BACK_ID_DATE_PATTERN})\\b`,
+    "g",
+  );
+  const dates = new Set<string>();
+  for (const match of normalizedText.matchAll(pattern)) {
+    for (const parsedDate of parseBackIdDateToken(match[1])) dates.add(parsedDate);
+  }
+  return [...dates];
 }
 
 function isIdDocument(documentType: NormalizedDocumentType) {
@@ -390,17 +539,26 @@ export function validateRecognizedText(
   }
 
   if (normalizedDocumentType === "back_id") {
-    const readableCharacters = normalizedText.replace(/[^a-z0-9]/g, "").length;
+    const nonIdDocumentMessage = getNonIdBackDocumentMessage(text);
+    if (nonIdDocumentMessage) {
+      return invalidResult(
+        "Invalid Document",
+        nonIdDocumentMessage,
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
+    }
+
     const matchedKeywords = findBackIdMatches(text);
-    const hasRepublicIdHeader =
-      hasPhraseAfterBackIdNormalization(text, ["republic of the philippines"]) &&
-      hasPhraseAfterBackIdNormalization(text, ["identification card"]);
-    const hasFrontOnlyHeaders =
-      hasPhraseAfterBackIdNormalization(text, FRONT_ONLY_ID_TERMS) || hasRepublicIdHeader;
-    const distinctiveBackMatches = matchedKeywords.filter(
-      (match) => !["philippines", "card", "id no"].includes(match),
-    );
-    if (hasFrontOnlyHeaders && distinctiveBackMatches.length === 0) {
+    const hasIdNumberAndAcademicFields =
+      hasPhraseAfterBackIdNormalization(text, ["id number"]) &&
+      hasPhraseAfterBackIdNormalization(text, ["course", "program", "year level"]);
+    const hasFrontOnlyIndicators =
+      hasPhraseAfterBackIdNormalization(text, FRONT_ONLY_ID_TERMS) ||
+      hasPhraseAfterBackIdNormalization(text, CLEAR_FRONT_ONLY_ID_TERMS) ||
+      hasIdNumberAndAcademicFields;
+    if (hasFrontOnlyIndicators && matchedKeywords.length === 0) {
       return invalidResult(
         "Wrong Side",
         "This looks like the front of your ID. Please upload the back side.",
@@ -409,44 +567,77 @@ export function validateRecognizedText(
         "INVALID_DOCUMENT",
       );
     }
-    if (readableCharacters < 12) {
+    const readableCharacters = normalizedText.replace(/[^a-z0-9]/g, "").length;
+    if (readableCharacters < 15) {
       return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
     }
+    if (matchedKeywords.length === 0) {
+      return invalidResult(
+        "Unrecognized Document",
+        NO_BACK_ID_CUES_MESSAGE,
+        normalizedText,
+        "UNRECOGNIZED_DOCUMENT",
+        "INVALID_DOCUMENT",
+      );
+    }
 
-    const localityMatches = ["pico", "la trinidad", "benguet"].filter((place) =>
-      normalizeBackIdText(normalizeOcrText(text)).includes(normalizeBackIdText(place)),
+    const parsedDates = findBackIdBirthdates(text);
+    const normalizedOcrText = ` ${normalizeBackIdText(normalizeOcrText(text))} `;
+    const normalizedLastName = options?.lastName
+      ? normalizeBackIdText(options.lastName)
+      : "";
+    const hasMatchingSurname = Boolean(
+      normalizedLastName &&
+      normalizedOcrText.includes(` ${normalizedLastName} `),
     );
-    const surnameMatches = options?.lastName &&
-      new RegExp(`\\b${normalizeBackIdText(options.lastName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`)
-        .test(normalizeBackIdText(normalizeOcrText(text)))
-      ? ["Applicant surname"]
+    const normalizedAddress = options?.profileAddress
+      ? normalizeBackIdText(options.profileAddress)
+      : "";
+    const hasMatchingAddress = Boolean(
+      normalizedAddress.length >= 4 &&
+      normalizedOcrText.includes(` ${normalizedAddress} `),
+    );
+    const normalizedProfileBirthDate = options?.profileBirthDate
+      ? parseBackIdDateToken(options.profileBirthDate)
       : [];
-    const confidenceCues = [...new Set([...matchedKeywords, ...localityMatches, ...surnameMatches])];
-    if (confidenceCues.length >= 1) {
+    const birthdateMatched = parsedDates.length > 0 &&
+      normalizedProfileBirthDate.some((date) => parsedDates.includes(date));
+
+    if (parsedDates.length > 0 && options?.profileBirthDate?.trim() && !birthdateMatched) {
       return {
-        success: true,
-        status: "success",
-        badgeText: "Verified",
-        message: "ID back text verified.",
-        isValid: true,
-        matchedKeywords: confidenceCues,
-        text: normalizedText,
-        extractedText: normalizedText,
+        ...invalidResult(
+          "Birthdate Mismatch",
+          BACK_ID_BIRTHDATE_MISMATCH_MESSAGE,
+          normalizedText,
+          "BIRTHDATE_MISMATCH",
+          "INVALID_DOCUMENT",
+        ),
+        parsedDates,
+        birthdateMatched: false,
       };
     }
-    if (readableCharacters >= 12) {
-      return {
-        success: true,
-        status: "needs_review",
-        badgeText: "For Manual Verification",
-        message: "Text captured. The back of your ID will be checked manually.",
-        isValid: true,
-        matchedKeywords: confidenceCues,
-        text: normalizedText,
-        extractedText: normalizedText,
-      };
-    }
-    return unreadableResult(normalizedText, UNREADABLE_BACK_ID_MESSAGE);
+
+    const isVerified =
+      birthdateMatched ||
+      matchedKeywords.length >= 2 ||
+      hasMatchingSurname ||
+      hasMatchingAddress;
+    return {
+      success: true,
+      status: isVerified ? "success" : "needs_review",
+      badgeText: isVerified ? "Verified" : "For Verification",
+      message: isVerified
+        ? "ID back verified."
+        : "Could not fully verify the back of this ID. It needs manual verification.",
+      isValid: true,
+      matchedKeywords,
+      text: normalizedText,
+      extractedText: normalizedText,
+      parsedDates,
+      ...(parsedDates.length > 0 && options?.profileBirthDate?.trim()
+        ? { birthdateMatched: true }
+        : {}),
+    };
   }
 
   if (normalizedText.length < 10) {

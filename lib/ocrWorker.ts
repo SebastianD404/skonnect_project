@@ -1,3 +1,5 @@
+import { hasBackIdVerificationEvidence } from "./ocrValidation";
+
 export interface OcrWorkerResult {
   success: boolean;
   isValid: boolean;
@@ -8,7 +10,7 @@ export interface OcrWorkerResult {
 }
 
 export function hasExplicitBackIdSideEvidence(text: string) {
-  return /\b(barcode|qr\s*(?:code)?|magnetic\s+stripe|stripe\s+code|restrictions?|endorsements?|organ\s+don(?:or|ation))\b/i.test(text);
+  return hasBackIdVerificationEvidence(text);
 }
 
 export function parseOcrWorkerOutput(rawOutput: string): OcrWorkerResult {

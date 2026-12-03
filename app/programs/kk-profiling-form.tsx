@@ -1649,6 +1649,10 @@ export default function KKProfilingForm({
                   firstName={form.firstName}
                   middleInitial={form.middleInitial}
                   lastName={form.lastName}
+                  profileBirthDate={form.birthDate}
+                  profileAddress={[form.sitio, form.barangay, form.municipality, form.province]
+                    .filter(Boolean)
+                    .join(", ")}
                   frontFile={idFiles.front}
                   onUpload={(file) => handleIdFileChange("back", file)}
                   onOcrStateChange={(state) => updateOcrDocumentState("back", state)}
