@@ -66,7 +66,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
         await refreshNotifications();
         if (cancelled) return;
-        timer = window.setInterval(refreshWhenVisible, 10000);
+        timer = window.setInterval(refreshWhenVisible, 20000);
         window.addEventListener("focus", refreshWhenVisible);
         document.addEventListener("visibilitychange", refreshWhenVisible);
       } catch {

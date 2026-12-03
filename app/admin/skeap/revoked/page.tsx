@@ -2,13 +2,8 @@ import { GranteeStatus, Prisma, Role, SubmissionStatus } from "@prisma/client";
 import { formatDisplayName } from "@/lib/display-name";
 import { requireRole } from "@/lib/auth";
 import { normalizeAdminTablePageSize } from "@/lib/admin-pagination";
-import { getAcademicTermScheduleState } from "@/lib/academic-term-schedule";
 import { prisma } from "@/lib/prisma";
 import { isPermanentlyBarredFromSkeap } from "@/lib/skeap-application-guard";
-import {
-  getSkeapComplianceSemester,
-  syncSkeapComplianceProbation,
-} from "@/lib/skeap-compliance-probation";
 import RevokedGranteesTable from "./RevokedGranteesTable";
 
 function normalizeTokens(value: string) {
@@ -38,10 +33,6 @@ export default async function RevokedGranteesPage({
   const pageSize = normalizeAdminTablePageSize(Number(getParam(resolved.pageSize)));
   const query = String(getParam(resolved.q) ?? getParam(resolved.search) ?? "").trim();
   const queryTokens = normalizeTokens(query);
-  const { schedules } = await getAcademicTermScheduleState();
-  await syncSkeapComplianceProbation({
-    semester: getSkeapComplianceSemester(schedules),
-  });
 
   const where: Prisma.GranteeWhereInput = {
     status: { in: [GranteeStatus.REMOVED, GranteeStatus.REVOKED] },

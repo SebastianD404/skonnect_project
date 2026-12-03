@@ -13,6 +13,7 @@ import { notifyGranteesToUploadRequirements } from "@/lib/grantee-notifications"
 import {
   processWaitlistOfferReminders,
 } from "@/lib/skeap-waitlist-offers";
+import { createUserNotification } from "@/lib/user-notifications";
 
 const EMAIL_CHANNEL = "email";
 const IN_APP_CHANNEL = "in-app";
@@ -114,11 +115,22 @@ export async function sendReminderLogs({
     const subject = typeof metadataRecord.subject === "string" ? metadataRecord.subject : "SKEAP deadline reminder";
     const body = typeof metadataRecord.body === "string" ? metadataRecord.body : "A SKEAP submission deadline is approaching.";
     const sourceKey = `reminder:${log.id}`;
+    const offset = metadataRecord.offset;
+    const deadlineIso = metadataRecord.deadline;
+    const dedupeKey =
+      typeof offset === "number" &&
+      Number.isInteger(offset) &&
+      typeof targetId === "string" &&
+      typeof deadlineIso === "string"
+        ? `term-reminder:${userId}:${targetId}:offset-${offset}:${deadlineIso}`
+        : undefined;
 
-    await prisma.notification.upsert({
-      where: { userId_sourceKey: { userId, sourceKey } },
-      create: { userId, sourceKey, message: `${subject}: ${body}` },
-      update: { message: `${subject}: ${body}` },
+    await createUserNotification({
+      userId,
+      title: subject,
+      message: body,
+      referenceId: sourceKey,
+      ...(dedupeKey ? { dedupeKey } : {}),
     });
   }
 
@@ -239,6 +251,7 @@ export async function processSkeapReminders(
         body: message.body,
         offset,
         daysRemaining: remainingDays,
+        deadline: targetTerm.closesAt.toISOString(),
       };
       const logWhere = {
         userId: grantee.id,
@@ -358,6 +371,7 @@ export async function runGranteeUploadRequirementReminders(now = new Date()) {
         schoolYear: match[1],
         semester: match[2],
         deadline: targetTerm.closesAt,
+        reminderOffsetDays: dueOffsets.map(({ offset }) => offset),
         now,
         trigger: "DEADLINE_REMINDER",
       })

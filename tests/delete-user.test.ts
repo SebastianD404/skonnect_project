@@ -3,13 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
   deleteMany: vi.fn(),
+  userFindMany: vi.fn(),
+  userFindUnique: vi.fn(),
+  userDelete: vi.fn(),
   getUserById: vi.fn(),
+  authListUsers: vi.fn(),
   deleteAuthUser: vi.fn(),
   storageFrom: vi.fn(),
   storageRemove: vi.fn(),
+  queueCreate: vi.fn(),
   queueFindMany: vi.fn(),
   queueUpdateMany: vi.fn(),
   queueUpdate: vi.fn(),
+  transaction: vi.fn(),
   events: [] as string[],
 }));
 
@@ -25,13 +31,18 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: {
       findFirst: mocks.findFirst,
+      findMany: mocks.userFindMany,
+      findUnique: mocks.userFindUnique,
+      delete: mocks.userDelete,
       deleteMany: mocks.deleteMany,
     },
     userStorageCleanupQueue: {
+      create: mocks.queueCreate,
       findMany: mocks.queueFindMany,
       updateMany: mocks.queueUpdateMany,
       update: mocks.queueUpdate,
     },
+    $transaction: mocks.transaction,
   },
 }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -40,7 +51,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     auth: {
       admin: {
         getUserById: mocks.getUserById,
-        listUsers: vi.fn(),
+        listUsers: mocks.authListUsers,
         deleteUser: mocks.deleteAuthUser,
       },
     },
@@ -50,12 +61,31 @@ vi.mock("@/lib/supabase/admin", () => ({
 import {
   deleteUserCompletely,
   processUserStorageCleanupQueue,
+  reconcileOrphanedUsers,
 } from "@/lib/delete-user";
 
 describe("deleteUserCompletely", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.events.length = 0;
+    mocks.authListUsers.mockResolvedValue({ data: { users: [] }, error: null });
+    mocks.queueCreate.mockImplementation(async () => {
+      mocks.events.push("queue");
+      return {};
+    });
+    mocks.userDelete.mockImplementation(async () => {
+      mocks.events.push("database");
+      return {};
+    });
+    mocks.transaction.mockImplementation(async (
+      callback: (transaction: {
+        userStorageCleanupQueue: { create: typeof mocks.queueCreate };
+        user: { delete: typeof mocks.userDelete };
+      }) => Promise<unknown>,
+    ) => callback({
+      userStorageCleanupQueue: { create: mocks.queueCreate },
+      user: { delete: mocks.userDelete },
+    }));
     mocks.findFirst.mockResolvedValue({
       id: "profile-1",
       authId: "auth-1",
@@ -152,5 +182,43 @@ describe("deleteUserCompletely", () => {
       where: { id: "queue-1" },
       data: expect.objectContaining({ processedAt: expect.any(Date), lockedUntil: null, lastError: null }),
     }));
+  });
+
+  it("queues orphan storage before deleting non-demo users and preserves seeded demo accounts", async () => {
+    mocks.userFindMany.mockResolvedValue([
+      { id: "orphan-1", authId: "missing-auth-1", email: "former@example.com" },
+      { id: "demo-1", authId: "missing-demo-1", email: "seed@skonnect.demo" },
+    ]);
+    mocks.userFindUnique.mockResolvedValue({
+      id: "orphan-1",
+      authId: "missing-auth-1",
+      email: "former@example.com",
+      avatarUrl: "avatar.png",
+      skeapApplications: [],
+      profilingRegistrations: [],
+      grantee: null,
+      announcements: [],
+      createdBackups: [],
+    });
+    mocks.getUserById.mockResolvedValue({
+      data: { user: null },
+      error: { status: 404 },
+    });
+
+    await expect(reconcileOrphanedUsers()).resolves.toMatchObject({
+      examined: 2,
+      orphaned: 1,
+      deleted: 1,
+      storageObjectsQueued: 1,
+      dryRun: false,
+    });
+    expect(mocks.queueCreate).toHaveBeenCalledWith({
+      data: {
+        authUserId: "missing-auth-1",
+        objects: [{ bucket: "avatars", reference: "avatar.png" }],
+      },
+    });
+    expect(mocks.events).toEqual(["queue", "database"]);
+    expect(mocks.userFindUnique).toHaveBeenCalledTimes(1);
   });
 });

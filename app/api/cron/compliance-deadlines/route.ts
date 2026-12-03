@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
+import { reconcileOrphanedUsers } from "@/lib/delete-user";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +19,13 @@ export async function GET(request: Request) {
   }
 
   try {
+    const orphanReconciliation = await reconcileOrphanedUsers();
     const result = await syncComplianceDeadlines();
-    return NextResponse.json({ ...result, timestamp: new Date().toISOString() });
+    return NextResponse.json({
+      ...result,
+      orphanReconciliation,
+      timestamp: new Date().toISOString(),
+    });
   } catch (error) {
     console.error("Scheduled SKEAP compliance deadline check failed:", error);
     return NextResponse.json({ error: "Compliance deadline check failed." }, { status: 500 });

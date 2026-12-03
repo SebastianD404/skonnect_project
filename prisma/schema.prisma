@@ -487,6 +487,7 @@ model Notification {
   id        String    @id @default(uuid())
   userId    String
   sourceKey String
+  dedupeKey String?   @unique
   message   String?
   isRead    Boolean   @default(false)
   readAt    DateTime?

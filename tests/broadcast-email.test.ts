@@ -81,4 +81,31 @@ describe("transactional email delivery defaults", () => {
     );
     expect(sendMail.mock.calls[0][0].text).not.toContain("localhost");
   });
+
+  it("uses the supplied CTA URL without appending a raw URL to the text body", async () => {
+    vi.stubEnv("GMAIL_USER", "sender@example.com");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://skonnect.example");
+    const sendMail = vi.fn().mockResolvedValue({ messageId: "message-4" });
+    const transporter = { sendMail } as unknown as Parameters<typeof sendTransactionalEmail>[0];
+
+    await sendTransactionalEmail(
+      transporter,
+      "scholar@example.com",
+      "Upload requirements",
+      "Your submission is open on or before November 24, 2026 at 3:59 PM PHT.",
+      "requirements-1",
+      undefined,
+      "https://skonnect.example/grantee-dashboard/documents",
+      false,
+    );
+
+    const sentMessage = sendMail.mock.calls[0][0];
+    expect(sentMessage.html).toContain(
+      'href="https://skonnect.example/grantee-dashboard/documents"',
+    );
+    expect(sentMessage.html).toContain(">Open SKonnect</a>");
+    expect(sentMessage.text).toContain("Open SKonnect");
+    expect(sentMessage.text).not.toContain("https://");
+    expect(sentMessage.text).not.toContain("Open your requirements:");
+  });
 });

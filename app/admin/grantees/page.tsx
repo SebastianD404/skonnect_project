@@ -8,7 +8,6 @@ import { ensureProfile } from "@/lib/auth";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { normalizeAdminTablePageSize } from "@/lib/admin-pagination";
 import { getGranteeGraduationProgress } from "@/lib/grantee-graduation-readiness";
-import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
 
 export const dynamic = "force-dynamic";
 
@@ -126,13 +125,6 @@ export default async function AdminGranteesPage({ searchParams }: {
 
   const appUser = await ensureProfile(user);
   if (!appUser) redirect("/login");
-  if (appUser.role === "SK_OFFICIAL" || appUser.role === "SUPER_ADMIN") {
-    try {
-      await syncComplianceDeadlines();
-    } catch (error) {
-      console.error("Could not sync SKEAP requirement deadlines for the admin grantees page:", error);
-    }
-  }
 
   const searchFilter = buildSearchFilter(normalizeTokens(query));
   const selectedFilter = dueFilter

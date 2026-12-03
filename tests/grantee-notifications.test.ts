@@ -1,10 +1,10 @@
-import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   userFindMany: vi.fn(),
   notificationCreate: vi.fn(),
   notificationCreateMany: vi.fn(),
+  notificationFindFirst: vi.fn(),
   academicTermScheduleFindMany: vi.fn(),
   detectGranteeTargetTerm: vi.fn(),
   createGmailTransporter: vi.fn(),
@@ -17,6 +17,7 @@ vi.mock("../lib/prisma", () => ({
     notification: {
       create: mocks.notificationCreate,
       createMany: mocks.notificationCreateMany,
+      findFirst: mocks.notificationFindFirst,
     },
     academicTermSchedule: { findMany: mocks.academicTermScheduleFindMany },
   },
@@ -51,10 +52,13 @@ beforeEach(() => {
   ]);
   mocks.notificationCreate.mockResolvedValue({ id: "notification-1" });
   mocks.notificationCreateMany.mockResolvedValue({ count: 1 });
+  mocks.notificationFindFirst.mockResolvedValue(null);
   mocks.academicTermScheduleFindMany.mockResolvedValue([
     {
+      id: "schedule-1",
       semester: "2026-2027 Second Semester",
       opensAt: new Date("2020-01-01T00:00:00.000Z"),
+      closesAt: new Date("2027-03-31T07:59:00.000Z"),
     },
   ]);
   mocks.detectGranteeTargetTerm.mockResolvedValue({
@@ -108,7 +112,12 @@ describe("notifyGranteesToUploadRequirements", () => {
   it("allows the submission-open notice at the scheduled opening time", async () => {
     const opensAt = new Date("2027-01-04T00:00:00.000Z");
     mocks.academicTermScheduleFindMany.mockResolvedValueOnce([
-      { semester: "2026-2027 Second Semester", opensAt },
+      {
+        id: "schedule-1",
+        semester: "2026-2027 Second Semester",
+        opensAt,
+        closesAt: new Date("2027-03-31T07:59:00.000Z"),
+      },
     ]);
 
     await expect(
@@ -117,7 +126,7 @@ describe("notifyGranteesToUploadRequirements", () => {
         trigger: "SUBMISSION_OPEN",
       }),
     ).resolves.toMatchObject({ notified: 1, skipped: 0 });
-    expect(mocks.notificationCreate).toHaveBeenCalledOnce();
+    expect(mocks.notificationCreateMany).toHaveBeenCalledOnce();
   });
 
   it("creates an in-app notification with the detected term and a stable trigger key", async () => {
@@ -128,17 +137,19 @@ describe("notifyGranteesToUploadRequirements", () => {
     });
 
     expect(result).toMatchObject({ notified: 1, emailSent: 0, skipped: 0 });
-    expect(mocks.notificationCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+    expect(mocks.notificationCreateMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({
         userId: "user-1",
-        sourceKey: "requirements-upload:2026-2027:Second%20Semester:SUBMISSION_OPEN",
+        sourceKey: "requirements-upload:schedule-1:open:2027-03-31T07:59:00.000Z",
+        dedupeKey: "requirements-upload:user-1:schedule-1:open:2027-03-31T07:59:00.000Z",
         message: expect.stringContaining(
           "Action Required: Upload 2026-2027 Second Semester Requirements",
         ),
-      }),
+      })],
+      skipDuplicates: true,
     });
-    expect(mocks.notificationCreate.mock.calls[0][0].data.message).toContain(
-      "before March 31, 2027",
+    expect(mocks.notificationCreateMany.mock.calls[0][0].data[0].message).toContain(
+      "on or before March 31, 2027 at 3:59 PM PHT to maintain your active scholar standing.",
     );
   });
 
@@ -154,7 +165,7 @@ describe("notifyGranteesToUploadRequirements", () => {
     await expect(
       notifyGranteesToUploadRequirements({ trigger: "DEADLINE_REMINDER" }),
     ).resolves.toMatchObject({ notified: 0, skipped: 1 });
-    expect(mocks.notificationCreate).not.toHaveBeenCalled();
+    expect(mocks.notificationCreateMany).not.toHaveBeenCalled();
   });
 
   it("sends a configured email with a direct requirements link", async () => {
@@ -168,9 +179,13 @@ describe("notifyGranteesToUploadRequirements", () => {
       {},
       "scholar@example.com",
       "Action Required: Upload 2026-2027 Second Semester Requirements",
-      expect.stringContaining("https://skonnect.example/grantee-dashboard/documents"),
-      expect.stringContaining("SUBMISSION_OPEN"),
+      expect.stringContaining("on or before March 31, 2027 at 3:59 PM PHT"),
+      expect.stringContaining(":open:"),
+      undefined,
+      "https://skonnect.example/grantee-dashboard/documents",
+      false,
     );
+    expect(mocks.sendTransactionalEmail.mock.calls[0][3]).not.toContain("Open your requirements:");
     delete process.env.NEXT_PUBLIC_APP_URL;
   });
 
@@ -184,7 +199,8 @@ describe("notifyGranteesToUploadRequirements", () => {
 
       const emailBody = mocks.sendTransactionalEmail.mock.calls[0][3] as string;
       expect(emailBody).not.toContain("localhost");
-      expect(emailBody).toContain(
+      expect(emailBody).not.toContain("Open your requirements:");
+      expect(mocks.sendTransactionalEmail.mock.calls[0][6]).toContain(
         "https://skonnect-project-three.vercel.app/grantee-dashboard/documents",
       );
     } finally {
@@ -201,18 +217,14 @@ describe("notifyGranteesToUploadRequirements", () => {
 
     const emailBody = mocks.sendTransactionalEmail.mock.calls[0][3] as string;
     expect(emailBody).not.toContain("localhost");
-    expect(emailBody).toContain(
+    expect(emailBody).not.toContain("Open your requirements:");
+    expect(mocks.sendTransactionalEmail.mock.calls[0][6]).toContain(
       "https://skonnect-project-three.vercel.app/grantee-dashboard/documents",
     );
   });
 
   it("treats a duplicate database key as an idempotent skip", async () => {
-    mocks.notificationCreate.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError("Duplicate key", {
-        code: "P2002",
-        clientVersion: "test",
-      }),
-    );
+    mocks.notificationCreateMany.mockResolvedValueOnce({ count: 0 });
 
     await expect(
       notifyGranteesToUploadRequirements({ trigger: "ADMIN_SETTINGS" }),

@@ -559,6 +559,19 @@ export async function POST(request: Request) {
                   closesAt: schedule.closesAt,
                 },
               });
+          if (
+            !before ||
+            before.opensAt.getTime() !== saved.opensAt.getTime() ||
+            before.closesAt.getTime() !== saved.closesAt.getTime()
+          ) {
+            await tx.grantee.updateMany({
+              where: {
+                status: { in: ["ACTIVE", "PROBATIONARY"] },
+                complianceDeadlineSemester: saved.semester,
+              },
+              data: { complianceDeadlineAt: saved.closesAt },
+            });
+          }
           await writeAuditLog(tx, {
             action: "UPDATE_ACADEMIC_TERM_SCHEDULE",
             actorId: appUser.id,

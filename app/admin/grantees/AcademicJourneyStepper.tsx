@@ -63,7 +63,14 @@ export default function AcademicJourneyStepper({
 
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="min-w-0 flex-1 overflow-x-auto scrollbar-thin">
+      <div
+        className="journey-scrollbar min-w-0 flex-1 overflow-x-auto pb-2"
+        onWheel={(event) => {
+          if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+            event.currentTarget.scrollLeft += event.deltaY;
+          }
+        }}
+      >
         <ol
           aria-label={`Academic Journey, ${validatedCount} of ${nodes.length} semesters validated`}
           className="flex items-start"

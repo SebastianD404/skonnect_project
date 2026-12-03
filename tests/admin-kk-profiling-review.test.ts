@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   updateUser: vi.fn(),
   revalidatePath: vi.fn(),
   createMessage: vi.fn(),
-  createNotification: vi.fn(),
+  notificationCreateMany: vi.fn(),
+  notificationFindFirst: vi.fn(),
+  notificationFindUnique: vi.fn(),
+  getPhysicalDeadline: vi.fn(),
   syncKkProfile: vi.fn(),
   writeAuditLog: vi.fn(),
   refreshAdminView: vi.fn(),
@@ -43,6 +46,9 @@ vi.mock("@/lib/kk-profile-sync", () => ({
 vi.mock("@/lib/application-admin-view-refresh", () => ({
   refreshKkProfilingApplicationsAdminView: mocks.refreshAdminView,
 }));
+vi.mock("@/lib/skeap-waitlist-offers", () => ({
+  getPhysicalVerificationDeadline: mocks.getPhysicalDeadline,
+}));
 
 import { PUT } from "@/app/api/admin/kk-profiling/[id]/route";
 
@@ -53,7 +59,11 @@ const tx = {
   },
   user: { update: mocks.updateUser },
   granteeMessage: { create: mocks.createMessage },
-  notification: { create: mocks.createNotification },
+  notification: {
+    createMany: mocks.notificationCreateMany,
+    findFirst: mocks.notificationFindFirst,
+    findUnique: mocks.notificationFindUnique,
+  },
 };
 
 function registration(reviewStatus: string) {
@@ -103,7 +113,24 @@ describe("admin KK profiling review workflow", () => {
     mocks.findUniqueOrThrow.mockResolvedValue(registration("For Physical CTC"));
     mocks.updateUser.mockResolvedValue({});
     mocks.createMessage.mockResolvedValue({ id: "message-1" });
-    mocks.createNotification.mockResolvedValue({});
+    const storedNotifications = new Map<string, { id: string; message: string }>();
+    mocks.notificationCreateMany.mockImplementation(async ({ data }) => {
+      const notification = data[0];
+      storedNotifications.set(notification.sourceKey, {
+        id: "notification-1",
+        message: notification.message,
+      });
+      return { count: 1 };
+    });
+    mocks.notificationFindFirst.mockResolvedValue(null);
+    mocks.notificationFindUnique.mockImplementation(async ({ where }) =>
+      storedNotifications.get(where.userId_sourceKey.sourceKey) ?? null,
+    );
+    mocks.getPhysicalDeadline.mockResolvedValue({
+      deadline: new Date("2026-12-08T09:00:00.000Z"),
+      formattedDeadline: "December 8, 2026 at 5:00 PM",
+      windowDays: 5,
+    });
     mocks.syncKkProfile.mockResolvedValue(undefined);
     mocks.writeAuditLog.mockResolvedValue(undefined);
     mocks.refreshAdminView.mockResolvedValue(undefined);
@@ -129,19 +156,20 @@ describe("admin KK profiling review workflow", () => {
     expect(mocks.createMessage).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         subject: "KK Profiling: Physical CTC Verification Required",
-        body: expect.stringContaining("Barangay Pico SK Office"),
+        body: expect.stringContaining("Barangay Pico Hall"),
       }),
     }));
-    expect(mocks.createNotification).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        message: expect.stringContaining("Physical CTC Verification Required"),
-      }),
+    expect(mocks.notificationCreateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([expect.objectContaining({
+        message: expect.stringContaining("December 8, 2026 at 5:00 PM (5-day verification window, closes at 5:00 PM Philippine time)."),
+      })]),
     }));
+    expect(mocks.notificationCreateMany).toHaveBeenCalledTimes(1);
     expect(mocks.sendTransactionalEmail).toHaveBeenCalledWith(
       {},
       "member@example.test",
       "KK Profiling: Physical CTC Verification Required",
-      expect.stringContaining("Barangay Pico SK Office"),
+      expect.stringContaining("Barangay Pico Hall"),
       "kk-profiling-registration-1-pass_digital_review",
     );
   });
@@ -206,6 +234,12 @@ describe("admin KK profiling review workflow", () => {
         subject: "KK Profiling Application Approved",
         body: expect.stringContaining("profile is now verified"),
       }),
+    }));
+    expect(mocks.notificationCreateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.notificationCreateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([expect.objectContaining({
+        message: expect.stringContaining("KK Profiling Application Approved"),
+      })]),
     }));
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/kk-profiling");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/registry/masterlist");

@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   sendEmail: vi.fn(),
+  findSetting: vi.fn(),
 }));
 
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/prisma", () => ({
+  prisma: { systemSetting: { findUnique: mocks.findSetting } },
+}));
 
 vi.mock("@/lib/broadcast-email", () => ({
   createGmailTransporter: vi.fn(() => ({})),
@@ -18,6 +21,7 @@ import {
   buildCustomWaitlistOfferEmailTemplate,
   formatWaitlistOfferDeadline,
   getDueWaitlistOfferReminderOffsets,
+  getPhysicalVerificationDeadline,
   getWaitlistOfferExpiresAt,
   sendWaitlistSlotOfferEmail,
 } from "@/lib/skeap-waitlist-offers";
@@ -27,7 +31,29 @@ describe("SKEAP waitlist offers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://skonnect.example");
+    mocks.findSetting.mockResolvedValue({ value: 7 });
     mocks.sendEmail.mockResolvedValue(undefined);
+  });
+
+  it("uses the configured window and returns the deadline formatted at 5 PM Manila time", async () => {
+    mocks.findSetting.mockResolvedValue({ value: 5 });
+
+    await expect(getPhysicalVerificationDeadline(new Date("2026-12-03T08:00:00.000Z")))
+      .resolves.toEqual({
+        deadline: new Date("2026-12-08T09:00:00.000Z"),
+        formattedDeadline: "December 8, 2026 at 5:00 PM",
+        windowDays: 5,
+      });
+  });
+
+  it("falls back to the configured default when the stored window is invalid", async () => {
+    mocks.findSetting.mockResolvedValue({ value: 0 });
+
+    await expect(getPhysicalVerificationDeadline(new Date("2026-12-03T08:00:00.000Z")))
+      .resolves.toMatchObject({
+        deadline: new Date("2026-12-10T09:00:00.000Z"),
+        windowDays: 7,
+      });
   });
 
   it("sets the default deadline to 5:00 PM Manila time on the final calendar day", () => {

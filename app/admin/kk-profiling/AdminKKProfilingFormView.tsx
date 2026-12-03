@@ -304,6 +304,7 @@ export function AdminKKProfilingFormView({
   };
 
   const handlePassDigitalReview = async () => {
+    if (isPassingDigitalReview || isConfirmingPhysicalCtc) return;
     setApproveError(null);
     setApproveSuccess(null);
     setIsPassingDigitalReview(true);
@@ -340,6 +341,7 @@ export function AdminKKProfilingFormView({
   };
 
   const handleConfirmPhysicalCtc = async () => {
+    if (isPassingDigitalReview || isConfirmingPhysicalCtc) return;
     setApproveError(null);
     setApproveSuccess(null);
     setIsConfirmingPhysicalCtc(true);

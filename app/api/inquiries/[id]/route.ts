@@ -26,13 +26,13 @@ import {
 } from "@/lib/broadcast-email";
 import { getCurrentAcademicSemester } from "@/lib/semester-progress";
 import {
-  buildPhysicalVerificationNoticeBody,
+  buildPhysicalVerificationWindowNoticeBody,
   PHYSICAL_CROSS_MATCHING_TITLE,
 } from "@/lib/skeap-physical-verification";
 import {
-  getSkeapWaitlistOfferDays,
-  getWaitlistOfferExpiresAt,
+  getPhysicalVerificationDeadline,
 } from "@/lib/skeap-waitlist-offers";
+import { createUserNotification } from "@/lib/user-notifications";
 
 interface AttachedFileNote {
   fileId: string;
@@ -142,23 +142,23 @@ export async function PATCH(
     }
 
     let physicalVerificationDeadline: Date | null = null;
+    let physicalVerificationWindowDays: number | null = null;
     if (action === "prequalify") {
-      const requestedDeadline = body.physicalVerificationDeadline;
-      if (requestedDeadline !== undefined && (
-        typeof requestedDeadline !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(requestedDeadline) ||
-        Number.isNaN(Date.parse(requestedDeadline))
-      )) {
-        return NextResponse.json({ error: "Physical verification deadline must be an ISO timestamp." }, { status: 400 });
-      }
-      const now = new Date();
-      physicalVerificationDeadline = typeof requestedDeadline === "string"
-        ? new Date(requestedDeadline)
-        : getWaitlistOfferExpiresAt(now, await getSkeapWaitlistOfferDays());
-      if (physicalVerificationDeadline.getTime() <= now.getTime()) {
-        return NextResponse.json({ error: "Physical verification deadline must be in the future." }, { status: 400 });
-      }
+      const deadline = await getPhysicalVerificationDeadline();
+      physicalVerificationDeadline = deadline.deadline;
+      physicalVerificationWindowDays = deadline.windowDays;
     }
+    const prequalificationNotice = action === "prequalify"
+      ? (() => {
+          if (!physicalVerificationDeadline || physicalVerificationWindowDays === null) {
+            throw new Error("Physical verification deadline could not be calculated.");
+          }
+          return buildPhysicalVerificationWindowNoticeBody(
+            physicalVerificationDeadline,
+            physicalVerificationWindowDays,
+          );
+        })()
+      : null;
 
     const inquiry = await prisma.inquiry.findUnique({
       where: { id },
@@ -195,9 +195,7 @@ export async function PATCH(
       createdAt: new Date().toISOString(),
       text: action === "approve" && !text
         ? "Physical documents confirmed. Application approved."
-        : action === "prequalify" && physicalVerificationDeadline
-          ? buildPhysicalVerificationNoticeBody(physicalVerificationDeadline)
-          : text,
+        : prequalificationNotice ?? text,
       action: action === "return" ? "return" : undefined,
       attachments: attachments.length > 0 ? attachments : undefined,
     };
@@ -415,12 +413,12 @@ export async function PATCH(
           },
         });
         if (currentInquiry.userId) {
-          await tx.notification.create({
-            data: {
-              userId: currentInquiry.userId,
-              sourceKey: `skeap-physical-ctc:${message.id}`,
-              message: `${PHYSICAL_CROSS_MATCHING_TITLE}\n\n${message.text}`,
-            },
+          await createUserNotification({
+            client: tx,
+            userId: currentInquiry.userId,
+            title: PHYSICAL_CROSS_MATCHING_TITLE,
+            message: message.text,
+            referenceId: `skeap-physical-ctc:${message.id}`,
           });
         }
       }
@@ -738,6 +736,7 @@ export async function PATCH(
       response: updatedInquiry.response ?? null,
       respondedAt: updatedInquiry.respondedAt?.toISOString() ?? null,
       isResolved: updatedInquiry.isResolved,
+      physicalVerificationDeadline: physicalVerificationDeadline?.toISOString() ?? null,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update inquiry";

@@ -9,7 +9,7 @@ import FloatingFeedback from "@/app/components/FloatingFeedback";
 import type { SkeapWaitlistApplication, SkeapWaitlistSnapshot } from "@/lib/skeap-waitlist";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { DEFAULT_SKEAP_MAX_SLOTS } from "@/lib/skeap-capacity-constants";
-import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
+import { buildPhysicalVerificationWindowNoticeBody } from "@/lib/skeap-physical-verification";
 import { ADMIN_TABLE_PAGE_SIZES, DEFAULT_ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin-pagination";
 import AdminApplicationDocumentsModal from "@/components/admin/AdminApplicationDocumentsModal";
 import AdminPaginationControls from "../AdminPaginationControls";
@@ -515,7 +515,7 @@ export default function SkeapWaitlistClient({
   }
 
   async function sendOffer() {
-    if (!offerApplicant || !offerDeadline) return;
+    if (!offerApplicant || !offerDeadline || sendingOffer) return;
     setSendingOffer(true);
     setActionError(null);
     setToastMessage(null);
@@ -524,7 +524,6 @@ export default function SkeapWaitlistClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deadline: manilaDateTimeInputToIso(offerDeadline),
           additionalMessage: offerMessage.trim(),
         }),
       });
@@ -1482,20 +1481,20 @@ export default function SkeapWaitlistClient({
                 <input
                   type="datetime-local"
                   value={offerDeadline}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setOfferDeadline(value);
-                  }}
+                  readOnly
                   className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
                   required
                 />
-                <span className="mt-1 block text-xs text-slate-500">The deadline is stored and sent using Asia/Manila time.</span>
+                <span className="mt-1 block text-xs text-slate-500">
+                  Configured {defaultPhysicalVerificationDays}-day window, closing at 5:00 PM Philippine time.
+                </span>
               </label>
 
               <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4 text-sm leading-relaxed text-slate-700">
                 <p className="font-semibold text-teal-900">
-                  {buildPhysicalVerificationNoticeBody(
+                  {buildPhysicalVerificationWindowNoticeBody(
                     manilaDateTimeInputToIso(offerDeadline),
+                    defaultPhysicalVerificationDays,
                   )}
                 </p>
               </div>

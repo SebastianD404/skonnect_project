@@ -75,7 +75,6 @@ export type SubmissionSuccessType = "submitted" | "resubmitted" | null;
 export type GranteeDocumentsClientProps = {
   submissions: SubmissionItem[];
   canSubmit: boolean;
-  complianceDeadlineAt: string | null;
   academicTermWindow: AcademicTermWindow;
   academicTermSchedules: Array<{
     semester: string;
@@ -120,23 +119,26 @@ function formatTermWindowDate(value: string | null) {
   }).format(new Date(value));
 }
 
-function getManilaDayNumber(value: Date) {
-  const parts = new Intl.DateTimeFormat("en-PH", {
-    timeZone: "Asia/Manila",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(value);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((item) => item.type === type)?.value);
-  return Math.floor(Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000);
-}
-
 function formatTermDate(value: string) {
   return new Intl.DateTimeFormat("en-PH", {
     dateStyle: "medium",
     timeZone: "Asia/Manila",
   }).format(new Date(value));
+}
+
+function formatSubmissionDeadline(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const formattedDate = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "long",
+    timeZone: "Asia/Manila",
+  }).format(date);
+  const formattedTime = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Asia/Manila",
+  }).format(date);
+  return `${formattedDate}, ${formattedTime} PHT`;
 }
 
 function getDetectedScheduleSemester(detectedTerm: DetectedGranteeTargetTerm | null) {
@@ -323,7 +325,6 @@ async function extractSelectedFileText(file: File): Promise<string> {
 export default function GranteeDocumentsClient({
   submissions: initialSubmissions,
   canSubmit,
-  complianceDeadlineAt,
   academicTermWindow,
   academicTermSchedules,
   detectedTerm,
@@ -354,19 +355,6 @@ export default function GranteeDocumentsClient({
     ];
   }, [initialSubmissions, optimisticSubmission]);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
-  const complianceDeadline = complianceDeadlineAt ? new Date(complianceDeadlineAt) : null;
-  const complianceDaysRemaining = complianceDeadline
-    ? getManilaDayNumber(complianceDeadline) - getManilaDayNumber(new Date(currentTime))
-    : null;
-  const formattedComplianceDueDate = complianceDeadline
-    ? new Intl.DateTimeFormat("en-PH", {
-        timeZone: "Asia/Manila",
-        dateStyle: "long",
-      }).format(complianceDeadline)
-    : null;
-  const complianceDeadlineExpired = Boolean(
-    complianceDeadline && currentTime > complianceDeadline.getTime(),
-  );
   const [form, setForm] = useState<UploadState>(() => ({
     ...INITIAL_FORM,
     semester:
@@ -458,6 +446,13 @@ export default function GranteeDocumentsClient({
   const detectedScheduleSemester = getDetectedScheduleSemester(detectedTerm);
   const selectedTermSchedule = academicTermSchedules.find(
     (schedule) => schedule.semester === detectedScheduleSemester
+  );
+  const formattedSubmissionDeadline = selectedTermSchedule
+    ? formatSubmissionDeadline(selectedTermSchedule.closesAt)
+    : null;
+  const submissionDeadlinePassed = Boolean(
+    selectedTermSchedule &&
+      currentTime > new Date(selectedTermSchedule.closesAt).getTime(),
   );
   const selectedTermOpensAt = selectedTermSchedule
     ? new Date(selectedTermSchedule.opensAt).getTime()
@@ -1037,17 +1032,26 @@ export default function GranteeDocumentsClient({
                 Submissions are temporarily unavailable because your grantee profile is incomplete. Please update your school and year level in Profile settings. You can still view your requirement history.
               </div>
             ) : null}
-            {complianceDeadline && formattedComplianceDueDate ? (
+            {selectedTermSchedule && formattedSubmissionDeadline ? (
               <div
                 role="status"
                 aria-live="polite"
-                className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950"
+                className={`mb-4 flex items-start gap-2.5 rounded-xl border px-4 py-3 ${
+                  submissionDeadlinePassed
+                    ? "border-amber-300 bg-amber-50 text-amber-950"
+                    : "border-sky-200 bg-sky-50 text-sky-950"
+                }`}
               >
-                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <Clock
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    submissionDeadlinePassed ? "text-amber-700" : "text-sky-700"
+                  }`}
+                  aria-hidden="true"
+                />
                 <p className="text-sm font-semibold leading-relaxed">
-                  {complianceDeadlineExpired
-                    ? `Submission deadline passed — Due ${formattedComplianceDueDate}, 11:59 PM PHT`
-                    : `Submit your CTC within ${complianceDaysRemaining} day(s) — Due ${formattedComplianceDueDate}, 11:59 PM PHT`}
+                  {submissionDeadlinePassed
+                    ? `Submission deadline passed — Due ${formattedSubmissionDeadline}`
+                    : `Submission open — Due ${formattedSubmissionDeadline}`}
                 </p>
               </div>
             ) : null}

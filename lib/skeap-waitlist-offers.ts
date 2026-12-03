@@ -131,6 +131,19 @@ export async function getSkeapWaitlistOfferDays(
     : DEFAULT_SKEAP_WAITLIST_OFFER_DAYS;
 }
 
+export async function getPhysicalVerificationDeadline(
+  now: Date = new Date(),
+  client: SettingsClient = prisma,
+) {
+  const windowDays = await getSkeapWaitlistOfferDays(client);
+  const deadline = getWaitlistOfferExpiresAt(now, windowDays);
+  return {
+    deadline,
+    formattedDeadline: formatPhysicalVerificationDeadline(deadline),
+    windowDays,
+  };
+}
+
 export async function setSkeapWaitlistOfferDays(
   value: number,
   client: SettingsClient = prisma,

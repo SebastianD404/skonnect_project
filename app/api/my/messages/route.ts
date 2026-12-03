@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ensureProfile } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
 
 const db = prisma;
 
@@ -16,18 +15,6 @@ export async function GET() {
 
   const appUser = await ensureProfile(user);
   if (!appUser) return NextResponse.json({ messages: [] }, { status: 401 });
-
-  if (appUser.role === "GRANTEE") {
-    try {
-      const grantee = await prisma.grantee.findUnique({
-        where: { userId: appUser.id },
-        select: { id: true },
-      });
-      if (grantee) await syncComplianceDeadlines({ granteeId: grantee.id });
-    } catch (error) {
-      console.error("Could not sync SKEAP requirement deadlines for the messages inbox:", error);
-    }
-  }
 
   const [messages, deadlineNotifications] = await Promise.all([
     db.granteeMessage.findMany({

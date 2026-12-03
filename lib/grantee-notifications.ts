@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEmailAppBaseUrl } from "@/lib/app-url";
 import { createGmailTransporter, sendTransactionalEmail } from "@/lib/broadcast-email";
@@ -19,6 +18,7 @@ export type NotifyGranteesToUploadRequirementsInput = {
   schoolYear?: string;
   semester?: string;
   deadline?: Date | string;
+  reminderOffsetDays?: number[];
   now?: Date;
   trigger: GranteeUploadNotificationTrigger;
 };
@@ -54,31 +54,25 @@ export async function createSkeapGranteeApprovalNotification({
   });
 }
 
-function formatDeadline(value: Date | string) {
-  return new Intl.DateTimeFormat("en-PH", {
+function formatDeadline(value: Date | string | null | undefined) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const formattedDate = new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
-    timeStyle: "short",
     timeZone: "Asia/Manila",
-  }).format(new Date(value));
+  }).format(date);
+  const formattedTime = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Manila",
+  }).format(date);
+  return `${formattedDate} at ${formattedTime} PHT`;
 }
 
 function getRequirementsUrl() {
-  const appUrl = new URL(getEmailAppBaseUrl());
-  const hostname = appUrl.hostname.toLowerCase();
-  if (
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname === "0.0.0.0" ||
-    hostname.startsWith("127.") ||
-    hostname === "[::1]"
-  ) {
-    return null;
-  }
-  return new URL("/grantee-dashboard/documents", appUrl).toString();
-}
-
-function isUniqueConstraintError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+  return new URL("/grantee-dashboard/documents", getEmailAppBaseUrl()).toString();
 }
 
 function matchesRequestedTerm(
@@ -97,6 +91,7 @@ export async function notifyGranteesToUploadRequirements({
   schoolYear,
   semester,
   deadline,
+  reminderOffsetDays,
   now = new Date(),
   trigger,
 }: NotifyGranteesToUploadRequirementsInput): Promise<GranteeUploadNotificationResult> {
@@ -116,7 +111,7 @@ export async function notifyGranteesToUploadRequirements({
     select: { id: true, email: true, emailNotifications: true },
   });
   const schedules = await prisma.academicTermSchedule.findMany({
-    select: { semester: true, opensAt: true },
+    select: { id: true, semester: true, opensAt: true, closesAt: true },
   });
 
   let transporter: ReturnType<typeof createGmailTransporter> | null = null;
@@ -143,24 +138,43 @@ export async function notifyGranteesToUploadRequirements({
       }
 
       const title = `Action Required: Upload ${targetTerm.schoolYear} ${targetTerm.semester} Requirements`;
-      const message = `Your SKEAP requirement submission for ${targetTerm.schoolYear} (${targetTerm.semester}) is now open. Please upload your latest grades and enrollment documents${deadline ? ` before ${formatDeadline(deadline)}` : ""}.`;
+      const formattedDeadline =
+        formatDeadline(targetSchedule.closesAt) ?? formatDeadline(deadline);
+      const deadlineClause = formattedDeadline
+        ? ` on or before ${formattedDeadline}`
+        : "";
+      const message = `Your SKEAP requirement submission for ${targetTerm.schoolYear} (${targetTerm.semester}) is now open. Please upload your latest grades and enrollment documents${deadlineClause} to maintain your active scholar standing.`;
       const sourceKeyTrigger = trigger === "DEADLINE_REMINDER" ? trigger : "SUBMISSION_OPEN";
-      const sourceKey = `requirements-upload:${encodeURIComponent(targetTerm.schoolYear)}:${encodeURIComponent(targetTerm.semester)}:${sourceKeyTrigger}`;
-
-      try {
-        await prisma.notification.create({
-          data: {
-            userId: grantee.id,
-            sourceKey,
-            message: `${title}\n${message}`,
-          },
-        });
-      } catch (error) {
-        if (isUniqueConstraintError(error)) {
-          result.skipped += 1;
-          continue;
-        }
-        throw error;
+      const offsetStage = reminderOffsetDays?.length
+        ? `offset-${[...reminderOffsetDays].sort((a, b) => a - b).join("-")}`
+        : "offset-unspecified";
+      const stage = sourceKeyTrigger === "DEADLINE_REMINDER" ? offsetStage : "open";
+      const deadlineIso = targetSchedule.closesAt.toISOString();
+      const sourceKey =
+        `requirements-upload:${targetSchedule.id}:${stage}:${deadlineIso}`;
+      const dedupeKey =
+        `requirements-upload:${grantee.id}:${targetSchedule.id}:${stage}:${deadlineIso}`;
+      const notificationMessage = `${title}\n${message}`;
+      const existing = await prisma.notification.findFirst({
+        where: { userId: grantee.id, message: notificationMessage },
+        select: { id: true },
+      });
+      if (existing) {
+        result.skipped += 1;
+        continue;
+      }
+      const created = await prisma.notification.createMany({
+        data: [{
+          userId: grantee.id,
+          sourceKey,
+          dedupeKey,
+          message: notificationMessage,
+        }],
+        skipDuplicates: true,
+      });
+      if (created.count === 0) {
+        result.skipped += 1;
+        continue;
       }
 
       result.notified += 1;
@@ -173,10 +187,11 @@ export async function notifyGranteesToUploadRequirements({
           transporter,
           grantee.email,
           title,
-          requirementsUrl
-            ? `${message}\n\nOpen your requirements: ${requirementsUrl}`
-            : message,
+          message,
           sourceKey,
+          undefined,
+          requirementsUrl,
+          false,
         );
         result.emailSent += 1;
       } catch (error) {

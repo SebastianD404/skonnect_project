@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   updateApplication: vi.fn(),
   updateNotifications: vi.fn(),
   notificationUpsert: vi.fn(),
+  physicalDeadline: vi.fn(),
   writeAuditLog: vi.fn(),
   sendEmail: vi.fn(),
   refreshAdminView: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock("@/lib/skeap-waitlist-offers", async (importOriginal) => {
   return {
     ...actual,
     getSkeapWaitlistOfferDays: vi.fn().mockResolvedValue(7),
+    getPhysicalVerificationDeadline: mocks.physicalDeadline,
     sendWaitlistSlotOfferEmail: mocks.sendEmail,
   };
 });
@@ -59,6 +61,7 @@ vi.mock("@/lib/application-admin-view-refresh", () => ({
 
 import { POST } from "@/app/api/admin/skeap-applications/waitlist/[id]/offer/route";
 import { DELETE } from "@/app/api/admin/skeap-applications/waitlist/[id]/offer/route";
+import { getWaitlistOfferExpiresAt } from "@/lib/skeap-waitlist-offers";
 
 const message = "Present your original / CTC documents at Barangay Pico Hall by the deadline.";
 
@@ -92,6 +95,16 @@ function createTransactionClient() {
 describe("SKEAP manual waitlist slot offer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-17T09:00:00.000Z"));
+    mocks.physicalDeadline.mockImplementation(async (now: Date) => {
+      const deadline = getWaitlistOfferExpiresAt(now, 7);
+      return {
+        deadline,
+        formattedDeadline: "November 24, 2026 at 5:00 PM",
+        windowDays: 7,
+      };
+    });
     mocks.getUser.mockResolvedValue({ data: { user: { id: "admin-1" } } });
     mocks.ensureProfile.mockResolvedValue({ id: "admin-1", role: "SK_OFFICIAL" });
     mocks.cycleState.mockResolvedValue({ isClosed: false });
@@ -121,7 +134,11 @@ describe("SKEAP manual waitlist slot offer", () => {
     mocks.transaction.mockImplementation(async (callback) => callback(createTransactionClient()));
   });
 
-  it("records the custom offer, notification, audit log, and email", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("records the configured offer deadline, notification, audit log, and email", async () => {
     const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     const response = await POST(createRequest(deadline.toISOString()), {
       params: Promise.resolve({ id: "application-1" }),
@@ -174,6 +191,11 @@ describe("SKEAP manual waitlist slot offer", () => {
       message: expect.stringContaining(message),
       deadline,
     }));
+    expect(mocks.notificationUpsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({
+        message: expect.stringContaining("(7-day verification window, closes at 5:00 PM Philippine time)."),
+      }),
+    }));
   });
 
   it("sends a notice to the 50th waitlisted applicant when a slot is available", async () => {
@@ -220,7 +242,7 @@ describe("SKEAP manual waitlist slot offer", () => {
 
   it("uses the updated cross-matching title when extending an existing offer", async () => {
     const previousDeadline = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
-    const deadline = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
+    const deadline = getWaitlistOfferExpiresAt(new Date(), 7);
     mocks.findApplication.mockResolvedValue({
       id: "application-1",
       status: "WAITLISTED",
@@ -442,18 +464,14 @@ describe("SKEAP manual waitlist slot offer", () => {
     expect(mocks.notificationUpsert).not.toHaveBeenCalled();
   });
 
-  it("rejects non-ISO or past deadlines", async () => {
-    const invalid = await POST(createRequest("tomorrow"), {
+  it("ignores a client-supplied deadline and uses the configured window", async () => {
+    const response = await POST(createRequest("2020-01-01T00:00:00.000Z"), {
       params: Promise.resolve({ id: "application-1" }),
     });
-    if (!invalid) throw new Error("Offer endpoint did not return a response.");
-    expect(invalid.status).toBe(400);
-
-    const past = await POST(createRequest("2020-01-01T00:00:00.000Z"), {
-      params: Promise.resolve({ id: "application-1" }),
+    if (!response) throw new Error("Offer endpoint did not return a response.");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      deadline: "2026-11-24T09:00:00.000Z",
     });
-    if (!past) throw new Error("Offer endpoint did not return a response.");
-    expect(past.status).toBe(400);
-    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 });

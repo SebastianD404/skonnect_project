@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     await transaction.notification.updateMany({
       where: {
         userId: appUser.id,
-        isRead: false,
+        OR: [{ isRead: false }, { readAt: null }],
       },
       data: {
         isRead: true,

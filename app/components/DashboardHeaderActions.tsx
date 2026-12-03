@@ -9,6 +9,10 @@ import { useAuth } from "./AuthProvider";
 import { Avatar } from "@/components/ui/Avatar";
 import { createBrowserClient } from "@/lib/supabase/browser";
 import { getAvatarSessionStorageKey } from "@/lib/avatar-url";
+import {
+  deduplicateNotificationItems,
+  splitNotificationText,
+} from "@/lib/notification-dedupe";
 
 interface DashboardHeaderActionsProps {
   notifications?: string[];
@@ -37,25 +41,6 @@ type SupportThread = {
 
 const INITIAL_NOTIFICATION_COUNT = 5;
 const NOTIFICATION_PAGE_SIZE = 10;
-
-function splitNotificationText(text: string) {
-  const [firstLine = "", ...remainingLines] = text.split(/\r?\n/);
-  if (remainingLines.length > 0) {
-    return {
-      title: firstLine.trim() || "Notification",
-      message: remainingLines.join("\n").trim(),
-    };
-  }
-
-  const separator = firstLine.indexOf(": ");
-  if (separator > 0) {
-    return {
-      title: firstLine.slice(0, separator).trim(),
-      message: firstLine.slice(separator + 2).trim(),
-    };
-  }
-  return { title: "Notification", message: text };
-}
 
 function getSupportReplyKey(inquiry: SupportThread) {
   if (inquiry.respondedAt) return `inquiry-reply:${inquiry.id}:${inquiry.respondedAt}`;
@@ -393,7 +378,7 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
     };
   }, []);
 
-  const displayedNotifications: NotificationItem[] = [
+  const displayedNotifications: NotificationItem[] = deduplicateNotificationItems([
     ...notifications.map<NotificationItem>((notification, index) => ({
       id: `provided:${index}:${notification}`,
       ...splitNotificationText(notification),
@@ -405,7 +390,7 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
     if (!a.createdAt) return 1;
     if (!b.createdAt) return -1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  }), { acrossTime: true });
   const filteredNotifications = filter === 'unread'
     ? displayedNotifications.filter((notification) =>
         !notification.isRead && !readNotificationIds.has(notification.id)
@@ -661,7 +646,7 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
     };
 
     void refreshGranteeNotifications();
-    const timer = window.setInterval(refreshWhenVisible, 10000);
+    const timer = window.setInterval(refreshWhenVisible, 20000);
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
 
@@ -712,9 +697,6 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
           onClick={() => {
             const isOpening = openPanel !== "notifications";
             setOpenPanel(isOpening ? "notifications" : "none");
-            if (isOpening && liveUnreadCount > 0) {
-              handleMarkAllNotificationsAsRead();
-            }
           }}
           className="relative inline-flex w-11 h-11 items-center justify-center rounded-2xl border border-slate-200 bg-white/95 text-slate-600 shadow-sm transition hover:border-[#0F3D5C]/40 hover:bg-[#0F3D5C]/5 hover:text-[#0F3D5C]"
           aria-expanded={openPanel === "notifications"}
@@ -785,6 +767,9 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
                   const isRead = notification.isRead || readNotificationIds.has(notification.id);
                   const isExpanded = expandedId === notification.id;
                   const isLongMessage = notification.message.length > 100;
+                  const physicalDeadline = notification.message.match(
+                    /(?:on or before|deadline for physical cross-matching is)\s+([A-Z][a-z]+ \d{1,2}, \d{4} at \d{1,2}:\d{2} [AP]M(?: PHT)?)/i,
+                  )?.[1];
                   const cardClassName = `flex min-w-0 items-start gap-3 rounded-xl p-3 text-left text-sm ${
                     isRead ? "bg-white text-slate-600" : "bg-sky-50/40 text-slate-700"
                   }`;
@@ -813,6 +798,11 @@ export function DashboardHeaderActions({ notifications = [], supportInboxPath = 
                             {!isRead ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-600" aria-label="Unread" /> : null}
                             {notification.title}
                           </p>
+                          {physicalDeadline ? (
+                            <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
+                              Physical verification deadline: {physicalDeadline}
+                            </p>
+                          ) : null}
                           <p className={`mt-1 break-words text-xs leading-relaxed text-slate-600 ${
                             isExpanded ? "whitespace-pre-line" : "line-clamp-2"
                           }`}>

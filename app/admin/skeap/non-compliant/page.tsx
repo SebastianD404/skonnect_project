@@ -8,7 +8,6 @@ import {
   formatComplianceProbationDeadline,
   getComplianceProbationCountdown,
   getSkeapComplianceSemester,
-  syncSkeapComplianceProbation,
 } from "@/lib/skeap-compliance-probation";
 import AdminTablePaginationFooter from "../../AdminTablePaginationFooter";
 import NonCompliantSearch from "./NonCompliantSearch";
@@ -31,7 +30,6 @@ export default async function NonCompliantGranteesPage({
   const query = String(getParam(resolved.q) || "").trim();
   const { schedules } = await getAcademicTermScheduleState();
   const semester = getSkeapComplianceSemester(schedules);
-  if (semester) await syncSkeapComplianceProbation({ semester });
   const result = semester
     ? await getNonCompliantGrantees(semester, {
         page: Number.isFinite(requestedPage) ? Math.max(1, Math.floor(requestedPage)) : 1,

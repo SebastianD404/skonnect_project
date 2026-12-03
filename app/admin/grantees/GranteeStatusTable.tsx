@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Archive, Eye, GraduationCap, Loader2, Search, X } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import type { AcademicJourneyNode } from "@/lib/academic-journey";
@@ -190,16 +190,27 @@ export function GranteeStatusTable({
     grantee: GranteeTableRow;
     anchor: HTMLTableCellElement;
   } | null>(null);
+  const closeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [isViewingGrantee, startViewTransition] = useTransition();
   const router = useRouter();
 
-  const showJourney = (grantee: GranteeTableRow, anchor: HTMLTableCellElement) => {
+  useEffect(() => () => {
+    if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
+  }, []);
+
+  const handleOpen = (grantee: GranteeTableRow, anchor: HTMLTableCellElement) => {
     if (!hasConfiguredJourney(grantee)) return;
+    if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
+    closeTimeoutRef.current = null;
     setHoveredJourney({ grantee, anchor });
   };
 
-  const hideJourney = (anchor: HTMLTableCellElement) => {
-    setHoveredJourney((current) => current?.anchor === anchor ? null : current);
+  const handleScheduleClose = () => {
+    if (closeTimeoutRef.current) clearTimeout(closeTimeoutRef.current);
+    closeTimeoutRef.current = setTimeout(() => {
+      setHoveredJourney(null);
+      closeTimeoutRef.current = null;
+    }, 200);
   };
 
   const handleViewGrantee = (grantee: GranteeTableRow) => {
@@ -493,24 +504,16 @@ export function GranteeStatusTable({
                           : undefined
                       }
                       onMouseEnter={hasConfiguredJourney(grantee)
-                        ? (event) => showJourney(grantee, event.currentTarget)
+                        ? (event) => handleOpen(grantee, event.currentTarget)
                         : undefined}
                       onMouseLeave={hasConfiguredJourney(grantee)
-                        ? (event) => hideJourney(event.currentTarget)
+                        ? handleScheduleClose
                         : undefined}
                       onFocus={hasConfiguredJourney(grantee)
-                        ? (event) => showJourney(grantee, event.currentTarget)
+                        ? (event) => handleOpen(grantee, event.currentTarget)
                         : undefined}
                       onBlur={hasConfiguredJourney(grantee)
-                        ? (event) => {
-                            if (
-                              event.relatedTarget instanceof Node &&
-                              event.currentTarget.contains(event.relatedTarget)
-                            ) {
-                              return;
-                            }
-                            hideJourney(event.currentTarget);
-                          }
+                        ? handleScheduleClose
                         : undefined}
                       className={`group/name min-w-0 px-3 py-4 sm:px-4 ${
                         hasConfiguredJourney(grantee)
@@ -667,6 +670,8 @@ export function GranteeStatusTable({
             nodes={hoveredJourney.grantee.journeyNodes}
             validatedCount={hoveredJourney.grantee.validatedJourneySemesterIndexes.length}
             configured={hoveredJourney.grantee.journeyConfigured}
+            onMouseEnter={() => handleOpen(hoveredJourney.grantee, hoveredJourney.anchor)}
+            onMouseLeave={handleScheduleClose}
           />
         ) : null}
         </div>

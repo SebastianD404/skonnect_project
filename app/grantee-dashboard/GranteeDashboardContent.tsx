@@ -29,12 +29,7 @@ import { getAcademicTermScheduleState } from "@/lib/academic-term-schedule";
 import { buildGranteeActivity } from "@/lib/grantee-activity";
 import { resolveGranteeAcademicTimeline, getScheduleSemesterForTargetTerm } from "@/lib/grantee-semester";
 import { isGranteeDueForGraduation } from "@/lib/grantee-due-for-graduation";
-import {
-  formatComplianceProbationDeadline,
-  getSkeapComplianceSemester,
-  syncSkeapComplianceProbation,
-} from "@/lib/skeap-compliance-probation";
-import { syncComplianceDeadlines } from "@/lib/compliance-deadlines";
+import { formatComplianceProbationDeadline } from "@/lib/skeap-compliance-probation";
 import ExitClearanceSubmission from "./ExitClearanceSubmission";
 
 function getSubmissionReviewerNotes(submission: {
@@ -107,20 +102,6 @@ export default async function GranteeDashboardContent({
   }
   const now = new Date();
   const { schedules } = await getAcademicTermScheduleState(now);
-  try {
-    const grantee = await db.grantee.findUnique({
-      where: { userId: appUser.id },
-      select: { id: true },
-    });
-    if (grantee) await syncComplianceDeadlines({ granteeId: grantee.id });
-  } catch (error) {
-    console.error("Could not sync SKEAP requirement deadlines for the grantee dashboard:", error);
-  }
-  await syncSkeapComplianceProbation({
-    semester: getSkeapComplianceSemester(schedules, now),
-    userId: appUser.id,
-    now,
-  });
   const [hasExitClearanceFileNameColumn, hasExitClearanceSubmittedAtColumn] = await Promise.all([
     hasGranteeColumn("exitClearanceFileName"),
     hasGranteeColumn("exitClearanceSubmittedAt"),

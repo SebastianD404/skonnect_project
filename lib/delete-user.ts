@@ -334,6 +334,121 @@ export async function deleteUserCompletely(targetUserId: string) {
   };
 }
 
+function isDemoAccount(email: string) {
+  const normalizedEmail = email.trim().toLowerCase();
+  return normalizedEmail.endsWith("@skonnect.demo") ||
+    normalizedEmail.endsWith("@demo.skonnect.invalid");
+}
+
+export async function reconcileOrphanedUsers(
+  options: { dryRun?: boolean } = {},
+) {
+  const admin = createAdminClient();
+  const authUserIds = new Set<string>();
+  const authEmails = new Set<string>();
+  const perPage = 1000;
+
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+    if (error) throw error;
+    for (const authUser of data.users) {
+      authUserIds.add(authUser.id);
+      if (authUser.email) authEmails.add(authUser.email.trim().toLowerCase());
+    }
+    if (data.users.length < perPage) break;
+  }
+
+  const databaseUsers = await prisma.user.findMany({
+    select: { id: true, authId: true, email: true },
+  });
+  const orphanedUsers = databaseUsers.filter((user) =>
+    !isDemoAccount(user.email) &&
+    !authUserIds.has(user.id) &&
+    !authUserIds.has(user.authId) &&
+    !authEmails.has(user.email.trim().toLowerCase()),
+  );
+  if (options.dryRun) {
+    return {
+      examined: databaseUsers.length,
+      orphaned: orphanedUsers.length,
+      deleted: 0,
+      storageObjectsQueued: 0,
+      dryRun: true,
+    };
+  }
+
+  let deleted = 0;
+  let storageObjectsQueued = 0;
+  for (const orphan of orphanedUsers) {
+    const user = await prisma.user.findUnique({
+      where: { id: orphan.id },
+      select: {
+        id: true,
+        authId: true,
+        email: true,
+        avatarUrl: true,
+        skeapApplications: {
+          select: {
+            enrollmentFileUrl: true,
+            reportCardFileUrl: true,
+            photoFileUrl: true,
+            uploadedFiles: true,
+          },
+        },
+        profilingRegistrations: {
+          select: {
+            idFrontFileUrl: true,
+            idBackFileUrl: true,
+            idSingleFileUrl: true,
+            birthCertificateFileUrl: true,
+            photoFileUrl: true,
+          },
+        },
+        grantee: {
+          select: {
+            revocationProofPath: true,
+            exitClearanceUrl: true,
+            submissions: { select: { gradeFileUrl: true, coeFileUrl: true } },
+          },
+        },
+        announcements: { select: { imageUrl: true } },
+        createdBackups: { select: { storagePath: true } },
+      },
+    });
+    if (!user || isDemoAccount(user.email)) continue;
+
+    const currentAuthUserId = await findAuthUserId(
+      admin.auth,
+      [user.authId, user.id],
+      user.email,
+    );
+    if (currentAuthUserId) continue;
+
+    const storageObjects = getUserStorageReferences(user);
+    await prisma.$transaction(async (transaction) => {
+      if (storageObjects.length > 0) {
+        await transaction.userStorageCleanupQueue.create({
+          data: {
+            authUserId: user.authId,
+            objects: storageObjects.map(({ bucket, path }) => ({ bucket, reference: path })),
+          },
+        });
+      }
+      await transaction.user.delete({ where: { id: user.id } });
+    });
+    deleted += 1;
+    storageObjectsQueued += storageObjects.length;
+  }
+
+  return {
+    examined: databaseUsers.length,
+    orphaned: orphanedUsers.length,
+    deleted,
+    storageObjectsQueued,
+    dryRun: false,
+  };
+}
+
 function queueReferences(value: unknown): StorageObject[] {
   if (!Array.isArray(value)) throw new Error("Storage cleanup queue entry is malformed.");
   const objects = new Map<string, StorageObject>();

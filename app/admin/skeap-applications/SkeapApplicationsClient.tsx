@@ -19,7 +19,7 @@ import {
 } from "@/lib/skeap-upload";
 import { normalizeSkeapSchoolName } from "@/lib/skeap-school";
 import { formatActivityTimestamp } from "@/lib/utils";
-import { buildPhysicalVerificationNoticeBody } from "@/lib/skeap-physical-verification";
+import { buildPhysicalVerificationWindowNoticeBody } from "@/lib/skeap-physical-verification";
 interface DocumentItem {
   id: string;
   label: string;
@@ -1722,7 +1722,6 @@ export default function SkeapApplicationsClient({
     text: string,
     attachments: AttachedFileNote[],
     physicalDocumentsConfirmed = false,
-    physicalVerificationDeadline?: string,
   ) {
     if (!selectedApplication) return;
 
@@ -1731,7 +1730,6 @@ export default function SkeapApplicationsClient({
       text,
       attachments: attachments.length > 0 ? attachments : undefined,
       ...(physicalDocumentsConfirmed ? { physicalDocumentsConfirmed: true } : {}),
-      ...(physicalVerificationDeadline ? { physicalVerificationDeadline } : {}),
     } as const;
 
     const response = await fetch(`/api/inquiries/${selectedApplication.id}`, {
@@ -1750,6 +1748,9 @@ export default function SkeapApplicationsClient({
       reviewThread: body.reviewThread as ApplicationMessage[] | undefined,
       reviewStatus: typeof body.reviewStatus === "string" ? body.reviewStatus : undefined,
       response: typeof body.response === "string" ? body.response : undefined,
+      physicalVerificationDeadline: typeof body.physicalVerificationDeadline === "string"
+        ? body.physicalVerificationDeadline
+        : undefined,
     };
   }
 
@@ -1858,20 +1859,21 @@ export default function SkeapApplicationsClient({
     setIsPrequalifying(true);
     try {
       const deadlineIso = new Date(`${prequalificationDeadline}:00+08:00`).toISOString();
-      const prequalificationText = buildPhysicalVerificationNoticeBody(deadlineIso);
+      const prequalificationText = buildPhysicalVerificationWindowNoticeBody(
+        deadlineIso,
+        defaultPhysicalVerificationDays,
+      );
       const result = await saveReviewUpdate(
         "prequalify",
         prequalificationText,
         [],
-        false,
-        deadlineIso,
       );
       const updatedApplication: ApplicationRecord = {
         ...selectedApplication,
         status: result?.reviewStatus ?? "Pre-qualified",
         application: {
           ...selectedApplication.application,
-          physicalVerificationDeadline: deadlineIso,
+          physicalVerificationDeadline: result?.physicalVerificationDeadline ?? deadlineIso,
         },
         messages: result?.reviewThread ?? selectedApplication.messages,
       };
@@ -3274,7 +3276,7 @@ export default function SkeapApplicationsClient({
                   Request Physical Verification
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Set the deadline for {selectedApplication.applicantName}&apos;s Barangay Pico Hall cross-matching.
+                  Review the configured deadline for {selectedApplication.applicantName}&apos;s Barangay Pico Hall cross-matching.
                 </p>
               </div>
               <button
@@ -3295,19 +3297,20 @@ export default function SkeapApplicationsClient({
                 <input
                   type="datetime-local"
                   value={prequalificationDeadline}
-                  onChange={(event) => setPrequalificationDeadline(event.currentTarget.value)}
+                  readOnly
                   disabled={isPrequalifying}
                   required
                   className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100 disabled:opacity-60"
                 />
                 <span className="mt-1 block text-xs text-slate-500">
-                  Default: {defaultPhysicalVerificationDays} days from today at 5:00 PM Asia/Manila.
+                  Configured {defaultPhysicalVerificationDays}-day verification window, closing at 5:00 PM Philippine time.
                 </span>
               </label>
               <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-4 text-sm leading-relaxed text-slate-700">
                 {prequalificationDeadline ? (
-                  buildPhysicalVerificationNoticeBody(
+                  buildPhysicalVerificationWindowNoticeBody(
                     new Date(`${prequalificationDeadline}:00+08:00`),
+                    defaultPhysicalVerificationDays,
                   )
                 ) : (
                   "Choose a deadline to preview the physical cross-matching notice."

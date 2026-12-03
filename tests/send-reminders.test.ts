@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type ReminderMocks = {
   mockReminderLogCreate: ReturnType<typeof vi.fn>;
   mockReminderLogFindFirst: ReturnType<typeof vi.fn>;
-  mockNotificationUpsert: ReturnType<typeof vi.fn>;
+  mockCreateUserNotification: ReturnType<typeof vi.fn>;
   mockUserFindMany: ReturnType<typeof vi.fn>;
   mockReminderSettingFindUnique: ReturnType<typeof vi.fn>;
   mockAcademicTermScheduleFindMany: ReturnType<typeof vi.fn>;
@@ -16,7 +16,7 @@ vi.mock("../lib/prisma", () => {
   const mocks: ReminderMocks = {
     mockReminderLogCreate: vi.fn(),
     mockReminderLogFindFirst: vi.fn(),
-    mockNotificationUpsert: vi.fn(),
+    mockCreateUserNotification: vi.fn(),
     mockUserFindMany: vi.fn(),
     mockReminderSettingFindUnique: vi.fn(),
     mockAcademicTermScheduleFindMany: vi.fn(),
@@ -32,13 +32,17 @@ vi.mock("../lib/prisma", () => {
         create: mocks.mockReminderLogCreate,
         findFirst: mocks.mockReminderLogFindFirst,
       },
-      notification: { upsert: mocks.mockNotificationUpsert },
       user: { findMany: mocks.mockUserFindMany },
       reminderSetting: { findUnique: mocks.mockReminderSettingFindUnique },
       messageTemplate: { findUnique: vi.fn().mockResolvedValue(null) },
       academicTermSchedule: { findMany: mocks.mockAcademicTermScheduleFindMany },
     },
   };
+});
+
+vi.mock("../lib/user-notifications", () => {
+  const mocks = (globalThis as typeof globalThis & { __TEST_PRISMA_MOCKS: ReminderMocks }).__TEST_PRISMA_MOCKS;
+  return { createUserNotification: mocks.mockCreateUserNotification };
 });
 
 vi.mock("../lib/broadcast-email", () => {
@@ -66,7 +70,7 @@ const mocks = (globalThis as typeof globalThis & { __TEST_PRISMA_MOCKS: Reminder
 const {
   mockReminderLogCreate,
   mockReminderLogFindFirst,
-  mockNotificationUpsert,
+  mockCreateUserNotification,
   mockUserFindMany,
   mockReminderSettingFindUnique,
   mockAcademicTermScheduleFindMany,
@@ -78,6 +82,7 @@ const {
 beforeEach(() => {
   vi.clearAllMocks();
   mockReminderLogFindFirst.mockResolvedValue(null);
+  mockCreateUserNotification.mockResolvedValue({ id: "notification-1" });
   mockReminderLogCreate.mockImplementation(({ data }: { data: { channel: string } }) =>
     Promise.resolve({ id: `log-${data.channel}` })
   );
@@ -130,9 +135,10 @@ describe("send-reminders scheduler", () => {
       expect.any(String),
     );
     expect(mockReminderLogCreate).toHaveBeenCalledTimes(2);
-    expect(mockNotificationUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId_sourceKey: { userId: activeGrantee.id, sourceKey: "reminder:log-in-app" } },
-      create: expect.objectContaining({ userId: activeGrantee.id }),
+    expect(mockCreateUserNotification).toHaveBeenCalledWith(expect.objectContaining({
+      userId: activeGrantee.id,
+      referenceId: "reminder:log-in-app",
+      dedupeKey: `term-reminder:${activeGrantee.id}:${activeSchedule.id}:offset-7:${activeSchedule.closesAt.toISOString()}`,
     }));
   });
 
@@ -182,6 +188,7 @@ describe("send-reminders scheduler", () => {
       schoolYear: "2026-2027",
       semester: "First Semester",
       deadline: activeSchedule.closesAt,
+      reminderOffsetDays: [7],
       now: new Date("2026-07-24T00:00:00.000Z"),
       trigger: "DEADLINE_REMINDER",
     });

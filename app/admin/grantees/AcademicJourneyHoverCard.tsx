@@ -22,6 +22,8 @@ export default function AcademicJourneyHoverCard({
   nodes,
   validatedCount,
   configured,
+  onMouseEnter,
+  onMouseLeave,
 }: {
   id: string;
   fullName: string;
@@ -29,6 +31,8 @@ export default function AcademicJourneyHoverCard({
   nodes: JourneyStepperNode[];
   validatedCount: number;
   configured: boolean;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
 }) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(null);
@@ -70,7 +74,9 @@ export default function AcademicJourneyHoverCard({
       id={`academic-journey-${id}`}
       role="tooltip"
       aria-label={`Academic Journey for ${fullName}`}
-      className="pointer-events-none fixed z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-800 bg-[#0B192C] p-3 shadow-xl"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      className="journey-popover pointer-events-auto fixed z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-xl border border-slate-800 bg-[#0B192C] p-3 shadow-xl"
       style={{
         left: position?.left ?? 12,
         top: position?.top ?? 12,

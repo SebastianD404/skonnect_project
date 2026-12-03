@@ -17,6 +17,14 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#039;");
 }
 
+function validateEmailActionUrl(value: string) {
+  const url = new URL(value);
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("The email action URL must use HTTP or HTTPS.");
+  }
+  return url.toString();
+}
+
 function getSenderEmail() {
   const senderEmail = process.env.GMAIL_USER?.trim();
   if (!senderEmail || !EMAIL_ADDRESS_PATTERN.test(senderEmail)) {
@@ -89,23 +97,30 @@ function sendEmail(
     text,
     html,
     referenceId,
+    actionUrl,
+    includeActionUrlInText = true,
   }: {
     to: string;
     subject: string;
     text?: string;
     html?: string;
     referenceId?: string;
+    actionUrl?: string;
+    includeActionUrlInText?: boolean;
   },
 ) {
   const senderEmail = getSenderEmail();
   const appUrl = getEmailAppBaseUrl();
-  const htmlBody = html ?? buildBroadcastHtml(subject, text ?? "");
+  const resolvedActionUrl = actionUrl ? validateEmailActionUrl(actionUrl) : appUrl;
+  const htmlBody = html ?? buildBroadcastHtml(subject, text ?? "", resolvedActionUrl);
   const textBody = text?.trim()
     ? text.trim()
     : htmlToPlainText(htmlBody);
   const plainText = [
     textBody,
-    !html || !/https?:\/\/\S+/i.test(textBody) ? `Open SKonnect: ${appUrl}` : null,
+    !html || !/https?:\/\/\S+/i.test(textBody)
+      ? `Open SKonnect${includeActionUrlInText ? `: ${resolvedActionUrl}` : ""}`
+      : null,
     /you received this/i.test(textBody) ? null : DEFAULT_EMAIL_FOOTER,
   ].filter((part): part is string => Boolean(part)).join("\n\n");
 
@@ -156,13 +171,17 @@ export function getSkeapDashboardUrl() {
   return new URL("/grantee-dashboard", getEmailAppBaseUrl()).toString();
 }
 
-export function buildBroadcastHtml(subject: string, body: string) {
+export function buildBroadcastHtml(
+  subject: string,
+  body: string,
+  actionUrl = getEmailAppBaseUrl(),
+) {
   const safeSubject = escapeHtml(cleanEmailSubject(subject));
   const safeBody = escapeHtml(body)
     .split(/\r?\n/)
     .map((line) => (line ? `<p style="margin:0 0 16px;">${line}</p>` : ""))
     .join("");
-  const appUrl = escapeHtml(getEmailAppBaseUrl());
+  const safeActionUrl = escapeHtml(validateEmailActionUrl(actionUrl));
 
   return `<!doctype html>
 <html lang="en">
@@ -175,7 +194,7 @@ export function buildBroadcastHtml(subject: string, body: string) {
       <section style="padding:26px 28px;font-size:15px;line-height:1.65;">
         ${safeBody}
         <p style="margin:22px 0 0;">
-          <a href="${appUrl}" style="display:inline-block;border-radius:8px;background:#071D2D;padding:12px 18px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Open SKonnect</a>
+          <a href="${safeActionUrl}" style="display:inline-block;border-radius:8px;background:#071D2D;padding:12px 18px;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Open SKonnect</a>
         </p>
       </section>
       <footer style="border-top:1px solid #e2e8f0;padding:16px 28px;color:#64748b;font-size:12px;line-height:1.5;">
@@ -476,6 +495,8 @@ export async function sendTransactionalEmail(
   body: string | undefined,
   referenceId: string,
   htmlBody?: string,
+  actionUrl?: string,
+  includeActionUrlInText = true,
 ) {
   return sendEmail(transporter, {
     to,
@@ -483,6 +504,8 @@ export async function sendTransactionalEmail(
     text: body,
     html: htmlBody,
     referenceId,
+    actionUrl,
+    includeActionUrlInText,
   });
 }
 

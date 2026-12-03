@@ -75,8 +75,12 @@ describe("my notifications route", () => {
         readAt: null,
         createdAt: new Date("2026-11-18T00:00:00.000Z"),
       }])
-      .mockResolvedValueOnce([{ sourceKey: "read:item-1" }]);
-    mocks.prisma.notification.count.mockResolvedValueOnce(1);
+      .mockResolvedValueOnce([{ sourceKey: "read:item-1" }])
+      .mockResolvedValueOnce([{
+        sourceKey: "unread:item-1",
+        message: "Notice\nDetails",
+        createdAt: new Date("2026-11-18T00:00:00.000Z"),
+      }]);
 
     const response = await GET();
 
@@ -85,6 +89,12 @@ describe("my notifications route", () => {
       readIds: ["read:item-1"],
       notifications: [{ id: "unread:item-1", isRead: false }],
     });
+    expect(mocks.prisma.notification.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: {
+        userId: "user-1",
+        OR: [{ isRead: false }, { readAt: null }],
+      },
+    }));
   });
 
   it.each([
@@ -103,13 +113,16 @@ describe("my notifications route", () => {
       unreadCount: 0,
     });
     expect(mocks.transaction.notification.updateMany).toHaveBeenCalledWith({
-      where: { userId: "user-1", isRead: false },
+      where: {
+        userId: "user-1",
+        OR: [{ isRead: false }, { readAt: null }],
+      },
       data: expect.objectContaining({ isRead: true, readAt: expect.any(Date) }),
     });
   });
 
   it("marks the canonical graduation notification read when its synthetic message is clicked", async () => {
-    mocks.transaction.notification.findMany.mockResolvedValue([
+    mocks.transaction.notification.findMany.mockResolvedValueOnce([
       { sourceKey: "graduation-exit-clearance:grantee-1" },
     ]);
     mocks.transaction.granteeMessage.findFirst.mockResolvedValue({
@@ -158,6 +171,7 @@ describe("my notifications route", () => {
   it("marks the synthetic message read when the canonical graduation item is clicked", async () => {
     mocks.transaction.notification.findUnique.mockResolvedValue({
       message: "Congratulations, SKEAP Graduate! 🎓\nYour Exit Clearance has been verified.",
+      createdAt: new Date("2026-11-18T00:00:00.000Z"),
     });
     mocks.transaction.granteeMessage.findFirst.mockResolvedValue({
       id: "message-1",

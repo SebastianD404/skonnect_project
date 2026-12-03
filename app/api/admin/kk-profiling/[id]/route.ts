@@ -13,6 +13,11 @@ import {
 } from "@/lib/kk-profile-sync";
 import { sweepAgedOutKkProfiles } from "@/lib/archiveAgedOutMembers";
 import { refreshKkProfilingApplicationsAdminView } from "@/lib/application-admin-view-refresh";
+import { createUserNotification } from "@/lib/user-notifications";
+import {
+  buildPhysicalVerificationWindowNoticeBody,
+} from "@/lib/skeap-physical-verification";
+import { getPhysicalVerificationDeadline } from "@/lib/skeap-waitlist-offers";
 
 function normalizeReviewStatus(value: string) {
   return value.trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
@@ -297,6 +302,12 @@ export async function PUT(
           ? "Approved"
           : "Returned"
       : reviewStatus;
+    const physicalDeadline = reviewActionKey === "PASS_DIGITAL_REVIEW"
+      ? await getPhysicalVerificationDeadline()
+      : null;
+    if (reviewActionKey === "PASS_DIGITAL_REVIEW" && !physicalDeadline) {
+      throw new Error("Physical verification deadline could not be calculated.");
+    }
 
     const transactionResult = await prisma.$transaction(async (tx) => {
       const updateData = {
@@ -406,34 +417,47 @@ export async function PUT(
         (reviewActionKey === "RETURN_FOR_EDITS" || reviewActionKey === "REOPEN");
 
       if (isReturnedForEdits && registration.userId) {
+        const title = "KK Profiling application returned for edits";
+        const body = `Your KK Profiling application was returned for edits.\n\nCorrection notes from the reviewer:\n${saved.reviewNotes || "Please review and update your application."}`;
         const message = await tx.granteeMessage.create({
           data: {
             userId: registration.userId,
             senderId: auth.user.id,
-            subject: "KK Profiling application returned for edits",
-            body: `Your KK Profiling application was returned for edits.\n\nCorrection notes from the reviewer:\n${saved.reviewNotes || "Please review and update your application."}`,
+            subject: title,
+            body,
           },
         });
 
-        await tx.notification.create({
-          data: {
-            userId: registration.userId,
-            sourceKey: `message:${message.id}`,
-          },
+        await createUserNotification({
+          client: tx,
+          userId: registration.userId,
+          title,
+          message: body,
+          referenceId: `message:${message.id}`,
         });
       }
 
-      const stageMessage = reviewActionKey === "PASS_DIGITAL_REVIEW"
-        ? {
-            subject: "KK Profiling: Physical CTC Verification Required",
-            body: "Your digital KK Profiling screening is complete. Please bring the Original or Certified True Copy (CTC) of your supporting document to the Barangay Pico SK Office for in-person verification.",
+      const stageMessage = (() => {
+        if (reviewActionKey === "PASS_DIGITAL_REVIEW") {
+          if (!physicalDeadline) {
+            throw new Error("Physical verification deadline could not be calculated.");
           }
-        : reviewActionKey === "CONFIRM_PHYSICAL_CTC"
-          ? {
-              subject: "KK Profiling Application Approved",
-              body: "Your physical Original / CTC verification is complete. Your KK Profiling application has been approved and your profile is now verified.",
-            }
-          : null;
+          return {
+            subject: "KK Profiling: Physical CTC Verification Required",
+            body: `Your digital KK Profiling screening is complete. ${buildPhysicalVerificationWindowNoticeBody(
+              physicalDeadline.deadline,
+              physicalDeadline.windowDays,
+            )}`,
+          };
+        }
+        if (reviewActionKey === "CONFIRM_PHYSICAL_CTC") {
+          return {
+            subject: "KK Profiling Application Approved",
+            body: "Your physical Original / CTC verification is complete. Your KK Profiling application has been approved and your profile is now verified.",
+          };
+        }
+        return null;
+      })();
 
       if (stageMessage && registration.userId) {
         const message = await tx.granteeMessage.create({
@@ -444,12 +468,12 @@ export async function PUT(
             body: stageMessage.body,
           },
         });
-        await tx.notification.create({
-          data: {
-            userId: registration.userId,
-            sourceKey: `message:${message.id}`,
-            message: `${stageMessage.subject}\n${stageMessage.body}`,
-          },
+        await createUserNotification({
+          client: tx,
+          userId: registration.userId,
+          title: stageMessage.subject,
+          message: stageMessage.body,
+          referenceId: `message:${message.id}`,
         });
       }
 

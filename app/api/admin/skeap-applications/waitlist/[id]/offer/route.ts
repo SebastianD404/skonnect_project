@@ -13,13 +13,12 @@ import {
 } from "@/lib/skeap-waitlist-cycle";
 import { reindexSkeapWaitlist } from "@/lib/skeap-waitlist";
 import {
-  buildPhysicalVerificationNoticeBody,
+  buildPhysicalVerificationWindowNoticeBody,
   PHYSICAL_CROSS_MATCHING_TITLE,
   UPDATED_PHYSICAL_CROSS_MATCHING_TITLE,
 } from "@/lib/skeap-physical-verification";
 import {
-  getSkeapWaitlistOfferDays,
-  getWaitlistOfferExpiresAt,
+  getPhysicalVerificationDeadline,
   sendWaitlistSlotOfferEmail,
 } from "@/lib/skeap-waitlist-offers";
 
@@ -36,14 +35,6 @@ async function authorizeAdmin() {
   }
 
   return { user: appUser };
-}
-
-function isIsoTimestamp(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
-    !Number.isNaN(Date.parse(value))
-  );
 }
 
 export async function DELETE(
@@ -165,10 +156,6 @@ export async function POST(
     return NextResponse.json({ error: "A valid offer request is required." }, { status: 400 });
   }
   const payload = body as Record<string, unknown>;
-  const requestedDeadline = payload.deadline;
-  if (requestedDeadline !== undefined && !isIsoTimestamp(requestedDeadline)) {
-    return NextResponse.json({ error: "Compliance deadline must be an ISO timestamp." }, { status: 400 });
-  }
   if (
     payload.additionalMessage !== undefined &&
     (typeof payload.additionalMessage !== "string" || payload.additionalMessage.length > 5000)
@@ -181,12 +168,7 @@ export async function POST(
     : "";
 
   try {
-    const deadline = typeof requestedDeadline === "string"
-      ? new Date(requestedDeadline)
-      : getWaitlistOfferExpiresAt(now, await getSkeapWaitlistOfferDays());
-    if (deadline.getTime() <= now.getTime()) {
-      return NextResponse.json({ error: "Compliance deadline must be in the future." }, { status: 400 });
-    }
+    const { deadline, windowDays } = await getPhysicalVerificationDeadline(now);
 
     let noticeTitle = PHYSICAL_CROSS_MATCHING_TITLE;
     let message = "";
@@ -231,7 +213,7 @@ export async function POST(
       message = [
         noticeTitle,
         "",
-        buildPhysicalVerificationNoticeBody(deadline),
+        buildPhysicalVerificationWindowNoticeBody(deadline, windowDays),
         ...(additionalMessage ? ["", additionalMessage] : []),
       ].join("\n");
       const currentOfferNotifications = hasExistingOffer && application.waitlistOfferExpiresAt

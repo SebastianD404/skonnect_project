@@ -1,6 +1,7 @@
 import { SubmissionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSkeapComplianceSemester } from "@/lib/skeap-compliance-probation";
+import { createUserNotification } from "@/lib/user-notifications";
 
 const MANILA_TIME_ZONE = "Asia/Manila";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,26 +41,6 @@ function getManilaParts(value: Date): ManilaDateParts {
   };
 }
 
-function getManilaOffsetMs(value: Date) {
-  const parts = getManilaParts(value);
-  const wholeSecond = Math.floor(value.getTime() / 1000) * 1000;
-  return Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second,
-  ) - wholeSecond;
-}
-
-function addManilaCalendarDaysAtEndOfDay(start: Date, days: number) {
-  const parts = getManilaParts(start);
-  const wallClockAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day + days, 15, 59, 59, 999);
-  const initialDate = new Date(wallClockAsUtc);
-  return new Date(wallClockAsUtc - getManilaOffsetMs(initialDate));
-}
-
 function formatDeadline(deadline: Date) {
   const date = new Intl.DateTimeFormat("en-PH", {
     timeZone: MANILA_TIME_ZONE,
@@ -83,11 +64,15 @@ function getDaysRemaining(deadline: Date, now: Date) {
 }
 
 function buildWarningMessage(deadline: Date, daysRemaining: number) {
-  return `${WARNING_TITLE}\n\nSubmit your CTC within ${daysRemaining} day(s) — Due ${formatDeadline(deadline)}. Upload the required Grade Report and Certificate of Enrollment, and submit physical originals/CTCs to the SK Office when requested.`;
+  return `Submit your CTC within ${daysRemaining} day(s) — Due ${formatDeadline(deadline)}. Upload the required Grade Report and Certificate of Enrollment, and submit physical originals/CTCs to the SK Office when requested.`;
 }
 
-function buildExpiredMessage(deadline: Date) {
-  return `${EXPIRED_TITLE}\n\nYour SKEAP requirement submission deadline passed on ${formatDeadline(deadline)}. Your requirements remain flagged as non-compliant. Please contact SK admin; the existing SKEAP probation and review process applies.`;
+function buildExpiredMessageBody(deadline: Date, semester: string) {
+  return `Your SKEAP requirement submission deadline for ${semester} passed on ${formatDeadline(deadline)}. Your requirements remain flagged as non-compliant. Please contact SK admin; the existing SKEAP probation and review process applies.`;
+}
+
+function buildExpiredMessage(deadline: Date, semester: string) {
+  return `${EXPIRED_TITLE}\n\n${buildExpiredMessageBody(deadline, semester)}`;
 }
 
 function hasOpenRequirementIssue(
@@ -113,7 +98,7 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
   const now = new Date();
   const schedules = await prisma.academicTermSchedule.findMany({
     orderBy: { opensAt: "asc" },
-    select: { semester: true, opensAt: true, closesAt: true },
+    select: { id: true, semester: true, opensAt: true, closesAt: true },
   });
   const semester = getSkeapComplianceSemester(schedules, now);
   if (!semester) {
@@ -121,6 +106,9 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
   }
 
   const targetSchedule = schedules.find((schedule) => schedule.semester === semester);
+  if (!targetSchedule) {
+    return { checked: 0, warningsSent: 0, expiredProcessed: 0 };
+  }
   const grantees = await prisma.grantee.findMany({
     where: {
       status: { in: ["ACTIVE", "PROBATIONARY"] },
@@ -145,8 +133,6 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
           status: true,
           coeFileUrl: true,
           gradeFileUrl: true,
-          submittedAt: true,
-          reviewedAt: true,
         },
       },
     },
@@ -154,11 +140,13 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
 
   let warningsSent = 0;
   let expiredProcessed = 0;
+  const processedWarningGroups = new Set<string>();
+  const processedExpiredGroups = new Set<string>();
 
   for (const grantee of grantees) {
     const submission = grantee.submissions[0] ?? null;
     const isNonCompliant = hasOpenRequirementIssue(submission);
-    if (!isNonCompliant || (!submission && !targetSchedule)) {
+    if (!isNonCompliant) {
       if (grantee.complianceDeadlineAt || grantee.complianceDeadlineSemester) {
         await prisma.grantee.updateMany({
           where: { id: grantee.id },
@@ -168,15 +156,10 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
       continue;
     }
 
-    const windowStart = submission
-      ? submission.reviewedAt ?? submission.submittedAt
-      : targetSchedule!.opensAt;
-    const deadline =
-      grantee.complianceDeadlineSemester === semester && grantee.complianceDeadlineAt
-        ? grantee.complianceDeadlineAt
-        : addManilaCalendarDaysAtEndOfDay(windowStart, 7);
+    const deadline = targetSchedule.closesAt;
     const hasPersistedDeadline =
-      grantee.complianceDeadlineSemester === semester && grantee.complianceDeadlineAt;
+      grantee.complianceDeadlineSemester === semester &&
+      grantee.complianceDeadlineAt?.getTime() === deadline.getTime();
 
     if (!hasPersistedDeadline) {
       await prisma.grantee.updateMany({
@@ -188,42 +171,68 @@ export async function syncComplianceDeadlines(options: { granteeId?: string } = 
       });
     }
 
-    const cycleKey = encodeURIComponent(`${semester}:${deadline.toISOString()}`);
     if (now.getTime() <= deadline.getTime()) {
-      const sourceKey = `skeap-compliance-deadline:${grantee.id}:${cycleKey}`;
-      const previous = await prisma.notification.findUnique({
-        where: { userId_sourceKey: { userId: grantee.userId, sourceKey } },
-        select: { id: true },
-      });
-      await prisma.notification.upsert({
-        where: { userId_sourceKey: { userId: grantee.userId, sourceKey } },
-        create: {
-          userId: grantee.userId,
-          sourceKey,
-          message: buildWarningMessage(deadline, getDaysRemaining(deadline, now)),
-        },
-        update: {
-          message: buildWarningMessage(deadline, getDaysRemaining(deadline, now)),
-          createdAt: now,
-        },
-      });
-      if (!previous) warningsSent += 1;
+      const groupKey = `${grantee.userId}\0${targetSchedule.id}`;
+      if (processedWarningGroups.has(groupKey)) continue;
+      processedWarningGroups.add(groupKey);
+
+      const deadlineIso = deadline.toISOString();
+      const sourceKey =
+        `skeap-compliance-deadline:${grantee.userId}:${targetSchedule.id}:${encodeURIComponent(deadlineIso)}`;
+      const dedupeKey = `ctc-deadline:${grantee.userId}:${targetSchedule.id}:${deadlineIso}`;
+      const message = `\n${buildWarningMessage(deadline, getDaysRemaining(deadline, now))}`;
+      const existing = await prisma.notification.findUnique({ where: { dedupeKey } });
+      if (!existing) {
+        const identical = await prisma.notification.findFirst({
+          where: { userId: grantee.userId, message: `${WARNING_TITLE}\n${message}` },
+          select: { id: true },
+        });
+        if (!identical) {
+          await createUserNotification({
+            userId: grantee.userId,
+            title: WARNING_TITLE,
+            message,
+            referenceId: sourceKey,
+            dedupeKey,
+          });
+          warningsSent += 1;
+        }
+      }
     } else {
-      const sourceKey = `skeap-compliance-expired:${grantee.id}:${cycleKey}:${deadline.toISOString()}`;
-      const previous = await prisma.notification.findUnique({
-        where: { userId_sourceKey: { userId: grantee.userId, sourceKey } },
+      const groupKey = `${grantee.userId}\0${targetSchedule.id}`;
+      if (processedExpiredGroups.has(groupKey)) continue;
+      processedExpiredGroups.add(groupKey);
+
+      const message = buildExpiredMessage(deadline, targetSchedule.semester);
+      const dedupeKey =
+        `skeap-compliance-expired:${grantee.userId}:${targetSchedule.id}:${deadline.toISOString()}`;
+      const previous = await prisma.notification.findFirst({
+        where: {
+          userId: grantee.userId,
+          OR: [
+            { message },
+            {
+              message: {
+                contains: `${EXPIRED_TITLE}\n\nYour SKEAP requirement submission deadline passed on ${formatDeadline(deadline)}.`,
+              },
+            },
+          ],
+        },
         select: { id: true },
       });
-      await prisma.notification.upsert({
-        where: { userId_sourceKey: { userId: grantee.userId, sourceKey } },
-        create: {
+      const existing = await prisma.notification.findUnique({ where: { dedupeKey } });
+      if (!previous && !existing) {
+        const sourceKey =
+          `skeap-compliance-expired:${grantee.userId}:${targetSchedule.id}:${encodeURIComponent(deadline.toISOString())}`;
+        await createUserNotification({
           userId: grantee.userId,
-          sourceKey,
-          message: buildExpiredMessage(deadline),
-        },
-        update: { message: buildExpiredMessage(deadline), createdAt: now },
-      });
-      if (!previous) expiredProcessed += 1;
+          title: EXPIRED_TITLE,
+          message: `\n${buildExpiredMessageBody(deadline, targetSchedule.semester)}`,
+          referenceId: sourceKey,
+          dedupeKey,
+        });
+        expiredProcessed += 1;
+      }
     }
   }
 

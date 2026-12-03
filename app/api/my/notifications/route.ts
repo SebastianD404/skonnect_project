@@ -3,6 +3,11 @@ import { ensureProfile } from "@/lib/auth";
 import { databaseUnavailableResponse } from "@/lib/database-errors";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
+import {
+  deduplicateNotificationItems,
+  splitNotificationText,
+} from "@/lib/notification-dedupe";
+import { countUnreadUserNotifications } from "@/lib/user-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -33,22 +38,19 @@ export async function GET() {
         },
       }),
       prisma.notification.findMany({
-        where: { userId: appUser.id, isRead: true },
+        where: { userId: appUser.id, isRead: true, readAt: { not: null } },
         select: { sourceKey: true },
       }),
-      prisma.notification.count({
-        where: { userId: appUser.id, isRead: false },
-      }),
+      countUnreadUserNotifications(appUser.id),
     ]);
-
-    return NextResponse.json({
-      unreadCount,
-      readIds: readNotifications.map((notification) => notification.sourceKey),
-      notifications: notifications.map((notification) => ({
+    const deduplicatedNotifications = deduplicateNotificationItems(notifications.map((notification) => {
+      const text = notification.message ?? "";
+      return {
         id: notification.sourceKey,
-        text: notification.message ?? "",
-        isRead: notification.isRead,
-        readAt: notification.readAt,
+        text,
+        ...splitNotificationText(text),
+        isRead: notification.isRead && notification.readAt !== null,
+        readAt: notification.readAt?.toISOString(),
         createdAt: notification.createdAt,
         href: notification.sourceKey.startsWith("requirements-upload:") ||
             notification.sourceKey.startsWith("submission:")
@@ -64,6 +66,19 @@ export async function GET() {
               notification.sourceKey.startsWith("graduation-exit-clearance:")
             ? "/grantee-dashboard"
           : undefined,
+      };
+    }), { acrossTime: true });
+
+    return NextResponse.json({
+      unreadCount,
+      readIds: readNotifications.map((notification) => notification.sourceKey),
+      notifications: deduplicatedNotifications.map((notification) => ({
+        id: notification.id,
+        text: notification.text,
+        isRead: notification.isRead,
+        readAt: notification.readAt ?? null,
+        createdAt: notification.createdAt,
+        href: notification.href,
       })),
     }, { headers: NO_STORE_HEADERS });
   } catch (error) {
@@ -91,12 +106,13 @@ export async function PATCH(request: Request) {
     if (body?.markAllRead === true || body?.action === "mark_all_read") {
       const unreadCount = await prisma.$transaction(async (transaction) => {
         await transaction.notification.updateMany({
-          where: { userId: appUser.id, isRead: false },
+          where: {
+            userId: appUser.id,
+            OR: [{ isRead: false }, { readAt: null }],
+          },
           data: { isRead: true, readAt: new Date() },
         });
-        return transaction.notification.count({
-          where: { userId: appUser.id, isRead: false },
-        });
+        return countUnreadUserNotifications(appUser.id, transaction);
       });
       return NextResponse.json(
         { success: true, unreadCount },
@@ -113,7 +129,7 @@ export async function PATCH(request: Request) {
     const result = await prisma.$transaction(async (transaction) => {
       const currentNotification = await transaction.notification.findUnique({
         where: { userId_sourceKey: { userId: appUser.id, sourceKey } },
-        select: { message: true },
+        select: { message: true, createdAt: true },
       });
       let linkedMessage: { id: string; subject: string; body: string } | null = null;
       const readIds = new Set([sourceKey]);
@@ -147,6 +163,29 @@ export async function PATCH(request: Request) {
         update: { isRead: true, readAt },
         create: { userId: appUser.id, sourceKey, isRead: true, readAt },
       });
+      if (currentNotification?.message) {
+        const minuteStart = new Date(
+          Math.floor(currentNotification.createdAt.getTime() / 60_000) * 60_000,
+        );
+        const minuteEnd = new Date(minuteStart.getTime() + 60_000);
+        const duplicates = await transaction.notification.findMany({
+          where: {
+            userId: appUser.id,
+            message: currentNotification.message,
+            createdAt: { gte: minuteStart, lt: minuteEnd },
+          },
+          select: { sourceKey: true },
+        });
+        duplicates.forEach((notification) => readIds.add(notification.sourceKey));
+        await transaction.notification.updateMany({
+          where: {
+            userId: appUser.id,
+            message: currentNotification.message,
+            createdAt: { gte: minuteStart, lt: minuteEnd },
+          },
+          data: { isRead: true, readAt },
+        });
+      }
       if (sourceKey.startsWith("graduation-exit-clearance:")) {
         await markGraduationCandidateRead(
           sourceKey.slice("graduation-exit-clearance:".length),
@@ -203,9 +242,7 @@ export async function PATCH(request: Request) {
       }
 
       return {
-        unreadCount: await transaction.notification.count({
-          where: { userId: appUser.id, isRead: false },
-        }),
+        unreadCount: await countUnreadUserNotifications(appUser.id, transaction),
         readIds: [...readIds],
       };
     });
