@@ -3208,11 +3208,11 @@ export default function SkeapApplicationsClient({
                             <CheckCircle2 className="h-3 w-3 stroke-[2.5]" />
                           )}
                         </span>
-                        <span>{activeReviewVerified ? "Remove digital-screening mark" : "Mark as Reviewed"}</span>
+                        <span>{activeReviewVerified ? "Unmark as Reviewed" : "Mark as Reviewed"}</span>
                       </button>
                       {!hasValidPreview ? (
                         <p id="invalid-document-preview-help" className="text-xs text-amber-700">
-                          Cannot mark as screened until a valid document file is available.
+                          Cannot mark as reviewed until a valid document file is available.
                         </p>
                       ) : null}
                       {reviewModalError ? (
