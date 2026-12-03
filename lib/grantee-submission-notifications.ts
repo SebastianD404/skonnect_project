@@ -6,6 +6,7 @@ import {
   sendTransactionalEmail,
   type SubmissionReviewEmailStage,
 } from "@/lib/broadcast-email";
+import { getPhysicalVerificationDeadline } from "@/lib/skeap-waitlist-offers";
 
 type PhysicalCtcNotificationStage = "requested" | "approved";
 
@@ -16,6 +17,7 @@ type GranteeSubmissionNotificationInput = {
   submissionId: string;
   userId: string;
   semester: string;
+  verificationDeadline?: string;
   documentLabel?: string;
   reviewerNotes?: string | null;
   createdAt?: Date;
@@ -30,11 +32,15 @@ export async function writeGranteeSubmissionNotification(
     submissionId,
     userId,
     semester,
+    verificationDeadline,
     documentLabel: reviewedDocument = "submission",
     reviewerNotes,
     createdAt = new Date(),
   }: GranteeSubmissionNotificationInput,
 ) {
+  if (stage === "physical-requested" && !verificationDeadline) {
+    throw new Error("A verification deadline is required for physical CTC notifications.");
+  }
   const title = stage === "returned"
     ? `Action Required: Update ${semester} ${reviewedDocument}`
     : stage === "physical-requested"
@@ -43,7 +49,7 @@ export async function writeGranteeSubmissionNotification(
   const stageMessage = stage === "returned"
     ? `Your ${semester} ${reviewedDocument} was returned for edits.`
     : stage === "physical-requested"
-      ? `Your digital documents for ${semester} have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office.`
+      ? `Your digital documents for ${semester} have passed initial review. To complete your final verification, please present your physical original / Certified True Copy (CTC) documents at the Barangay Pico SK Office on or before ${verificationDeadline}.`
       : `Your physical Original / CTC documents for ${semester} have been verified. Your SKEAP requirements are now fully approved.`;
   const trimmedNotes = reviewerNotes?.trim() || "";
   const message = [
@@ -80,6 +86,7 @@ type SubmissionReviewEmailInput = {
   granteeFullName: string;
   email: string;
   semester: string;
+  verificationDeadline?: string;
   documentLabel?: string;
   reviewerNotes?: string | null;
 };
@@ -96,6 +103,7 @@ export async function sendGranteeSubmissionReviewEmailWithStatus({
   granteeFullName,
   email,
   semester,
+  verificationDeadline,
   documentLabel,
   reviewerNotes,
 }: SubmissionReviewEmailInput): Promise<SubmissionReviewEmailDelivery> {
@@ -126,6 +134,7 @@ export async function sendGranteeSubmissionReviewEmailWithStatus({
       stage: emailStage,
       granteeFullName,
       semesterLabel: semester,
+      verificationDeadline,
       documentLabel,
       reviewerNotes: reviewerNotes?.trim() || "",
     });
@@ -167,6 +176,18 @@ export async function notifyGranteePhysicalCtcStatus({
   const isRequest = stage === "requested";
   const notificationStage = isRequest ? "physical-requested" : "fully-cleared";
   const errors: string[] = [];
+  let verificationDeadline: string | undefined;
+
+  if (isRequest) {
+    try {
+      const deadline = await getPhysicalVerificationDeadline();
+      verificationDeadline = `${deadline.formattedDeadline} PHT`;
+    } catch (error) {
+      return [
+        `Physical verification deadline could not be resolved: ${error instanceof Error ? error.message : String(error)}`,
+      ];
+    }
+  }
 
   try {
     await writeGranteeSubmissionNotification(prisma.notification, {
@@ -174,6 +195,7 @@ export async function notifyGranteePhysicalCtcStatus({
       submissionId,
       userId,
       semester,
+      verificationDeadline,
       reviewerNotes,
     });
   } catch (error) {
@@ -186,6 +208,7 @@ export async function notifyGranteePhysicalCtcStatus({
     granteeFullName,
     email,
     semester,
+    verificationDeadline,
     reviewerNotes: reviewerNotes?.trim() || "",
   }));
 

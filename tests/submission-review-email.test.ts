@@ -46,21 +46,41 @@ describe("submission review emails", () => {
     const email = buildSubmissionReviewEmail({
       ...commonInput,
       stage: "FOR_PHYSICAL_CTC",
+      verificationDeadline: "December 9, 2026 at 5:00 PM PHT",
     });
 
     expect(email.subject).toBe("SKonnect: Present original documents for verification");
     expect(email.html).toContain("SKonnect · Barangay Pico");
     expect(email.html).toContain("Dear Kai Santos,");
     expect(email.html).toContain(
-      "Your digital documents for 2026-2027 Second Semester have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office.",
+      "Your digital documents for 2026-2027 Second Semester have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office on or before December 9, 2026 at 5:00 PM PHT.",
     );
     expect(email.html).toContain("Physical Verification Details");
+    expect(email.html).toContain("<strong style=\"color:#0f172a;\">Verification Deadline:</strong> December 9, 2026 at 5:00 PM PHT");
     expect(email.html).toContain("Original or Certified True Copy (CTC) of Grade Report &amp; Certificate of Enrollment");
     expect(email.html).toContain("Barangay Pico SK Office, La Trinidad, Benguet");
-    expect(email.html).toContain('href="https://skonnect.example/grantee-dashboard/documents"');
-    expect(email.html).toContain("Review &amp; Resubmit");
+    expect(email.text).toContain("View Submission in SKonnect: https://skonnect.example/grantee-dashboard/documents");
+    expect(email.html).not.toContain('href="https://skonnect.example/grantee-dashboard/documents"');
+    expect(email.html).not.toContain("Review &amp; Resubmit");
     expect(email.html).toContain("SKEAP scholar record");
     expect(email.html).not.toContain("SKEAP status update");
+  });
+
+  it("includes the verification deadline in the physical-CTC in-app notification", async () => {
+    const upsert = vi.fn().mockResolvedValue({});
+    const notification = { upsert } as unknown as Parameters<typeof writeGranteeSubmissionNotification>[0];
+
+    await writeGranteeSubmissionNotification(notification, {
+      stage: "physical-requested",
+      submissionId: "submission-1",
+      userId: "grantee-1",
+      semester: "2026-2027 Second Semester",
+      verificationDeadline: "December 9, 2026 at 5:00 PM PHT",
+    });
+
+    expect(upsert.mock.calls[0][0].create.message).toContain(
+      "Your digital documents for 2026-2027 Second Semester have passed initial review. To complete your final verification, please present your physical original / Certified True Copy (CTC) documents at the Barangay Pico SK Office on or before December 9, 2026 at 5:00 PM PHT.",
+    );
   });
 
   it.each([
@@ -71,6 +91,9 @@ describe("submission review emails", () => {
     const email = buildSubmissionReviewEmail({
       ...commonInput,
       stage,
+      verificationDeadline: stage === "FOR_PHYSICAL_CTC"
+        ? "December 9, 2026 at 5:00 PM PHT"
+        : undefined,
       documentLabel: "Certificate of Enrollment",
       reviewerNotes: " \n ",
     });

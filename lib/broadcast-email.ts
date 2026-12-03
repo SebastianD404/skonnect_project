@@ -214,6 +214,7 @@ export interface SubmissionReviewEmailInput {
   stage: SubmissionReviewEmailStage;
   granteeFullName: string;
   semesterLabel: string;
+  verificationDeadline?: string;
   documentLabel?: string;
   reviewerNotes?: string | null;
 }
@@ -222,9 +223,14 @@ export function buildSubmissionReviewEmail({
   stage,
   granteeFullName,
   semesterLabel,
+  verificationDeadline,
   documentLabel = "submission",
   reviewerNotes,
 }: SubmissionReviewEmailInput) {
+  const formattedVerificationDeadline = verificationDeadline ?? "";
+  if (stage === "FOR_PHYSICAL_CTC" && !formattedVerificationDeadline) {
+    throw new Error("A verification deadline is required for physical CTC notices.");
+  }
   const trimmedNotes =
     reviewerNotes && reviewerNotes.trim().length > 0 ? reviewerNotes.trim() : "";
   const safeName = escapeHtml(granteeFullName);
@@ -242,7 +248,7 @@ export function buildSubmissionReviewEmail({
       ? `SKonnect: Update needed for your ${semesterLabel} ${documentLabel}`
       : "SKonnect: SKEAP requirements approved";
   const stageMessage = stage === "FOR_PHYSICAL_CTC"
-    ? `Your digital documents for ${semesterLabel} have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office.`
+    ? `Your digital documents for ${semesterLabel} have passed initial review. To complete your final verification, please present your physical documents at the Barangay Pico SK Office on or before ${verificationDeadline}.`
     : stage === "RETURNED_FOR_EDITS"
       ? `Your ${semesterLabel} ${documentLabel} was returned for edits. Please review the feedback below and upload the corrected document in SKonnect.`
       : `Your physical Original / CTC documents for ${semesterLabel} have been verified. Your SKEAP requirements are now fully approved.`;
@@ -255,6 +261,7 @@ export function buildSubmissionReviewEmail({
     stage === "FOR_PHYSICAL_CTC"
       ? [
           `Academic Term: ${semesterLabel}`,
+          `Verification Deadline: ${formattedVerificationDeadline}`,
           "Documents to Bring: Original or Certified True Copy (CTC) of Grade Report & Certificate of Enrollment",
           "Drop-Off Location: Barangay Pico SK Office, La Trinidad, Benguet",
         ].join("\n")
@@ -275,6 +282,7 @@ export function buildSubmissionReviewEmail({
     ? `<div style="margin:24px 0 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
         <h2 style="margin:0 0 12px;color:#0f172a;font-size:15px;line-height:1.4;">Physical Verification Details</h2>
         <p style="margin:0 0 10px;color:#475569;font-size:13px;line-height:1.6;"><strong style="color:#0f172a;">Academic Term:</strong> ${safeSemester}</p>
+        <p style="margin:0 0 10px;color:#475569;font-size:13px;line-height:1.6;"><strong style="color:#0f172a;">Verification Deadline:</strong> ${escapeHtml(formattedVerificationDeadline)}</p>
         <p style="margin:0 0 10px;color:#475569;font-size:13px;line-height:1.6;"><strong style="color:#0f172a;">Documents to Bring:</strong> Original or Certified True Copy (CTC) of Grade Report &amp; Certificate of Enrollment</p>
         <p style="margin:0;color:#475569;font-size:13px;line-height:1.6;"><strong style="color:#0f172a;">Drop-Off Location:</strong> Barangay Pico SK Office, La Trinidad, Benguet</p>
       </div>`
@@ -303,7 +311,7 @@ export function buildSubmissionReviewEmail({
         <p style="margin:0;color:#475569;font-size:14px;line-height:1.75;">${escapeHtml(stageMessage)}</p>
         ${detailsHtml}
         ${notesHtml}
-        <a href="${safeAppLink}" style="display:block;margin:24px 0 0;border-radius:8px;background:#071D2D;padding:14px 20px;color:#ffffff;text-align:center;text-decoration:none;font-size:14px;font-weight:700;">Review &amp; Resubmit</a>
+        ${stage === "FOR_PHYSICAL_CTC" ? "" : `<a href="${safeAppLink}" style="display:block;margin:24px 0 0;border-radius:8px;background:#071D2D;padding:14px 20px;color:#ffffff;text-align:center;text-decoration:none;font-size:14px;font-weight:700;">Review &amp; Resubmit</a>`}
       </section>
       <footer style="border-top:1px solid #e2e8f0;padding:16px 28px;color:#64748b;font-size:12px;line-height:1.5;">You received this message because you have a SKEAP scholar record with the Sangguniang Kabataan of Barangay Pico.</footer>
     </main>
