@@ -889,14 +889,6 @@ export async function scanDocument(
       confidence < MINIMUM_OCR_CONFIDENCE &&
       result.status === "success"
     ) {
-      if (normalizedDocumentType === "back_id" && text.replace(/[^a-z0-9]/gi, "").length >= 20) {
-        return {
-          ...result,
-          status: "needs_review",
-          badgeText: "For Manual Verification",
-          message: "Text captured. The back of your ID will be checked manually.",
-        };
-      }
       return unreadableResult(result.text, "Text is unclear. Upload a clearer file.");
     }
     return result;
